@@ -20,3 +20,7 @@
 | Web | О2.2 | `backend/src/bookings/idempotency.ts`, `idempotency-cleanup.ts`, `migrations/004_idempotency.sql` | `make integration-test` | 400 без ключа, повтор — та сама відповідь, інше тіло — 422, в обробленні — 409, прибирання порціями |
 | Web | О2.3 | `backend/src/platform/faults.ts` | `node experiments/web-lab2/run.mjs` | `app-a` впав після фіксації; повтор через `app-b` — 201, бронювання одне |
 | Web | О2.4 | `frontend/lib/retry.ts`, `frontend/lib/api.ts` | `make client`, `node experiments/web-lab2/run.mjs` | один ключ; 503, пауза 1 с за `Retry-After`, 201; тести меж і «результат невідомий» |
+| Web | О3.1 | `backend/src/accounts/`, `migrations/005_login.sql` | `make integration-test`, `make stand-test` | вхід, сесія на обох екземплярах, вихід, строк; `X-User-Id` — 401 |
+| Web | О3.2 | `bookings.service.ts`, `current-user.ts`, `catalog/closing.service.ts` | `make integration-test` | чужий і відсутній об'єкт — однаковий 404; зайві поля — 422; гість на функції персоналу — 403 |
+| Web | О3.3 | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, `node tools/evil-origin/serve.mjs` | дозволене лише походження клієнта; у браузері `fetch` зі стороннього сайту заблоковано, форма — 401, бронювань не додалося |
+| Web | О3.4 | `frontend/app/` | ручна перевірка в браузері на :8081 | вхід і вихід; чуже бронювання — 404, функція персоналу гостем — 403, персоналом — 200 |

@@ -29,6 +29,8 @@ erDiagram
   room_type ||--o{ room_night : "продається по ночах"
   room_type ||--o{ booking : "бронюється"
   app_user ||--o{ booking : "володіє"
+  app_user ||--o{ session : "має"
+  app_user ||--o{ idempotency_key : "має"
   room_night {
     text room_type_id PK
     date night PK
@@ -47,6 +49,19 @@ erDiagram
     bigint prepayment_minor
     text status
     int version
+    timestamptz expires_at
+  }
+  session {
+    text token_hash PK
+    text user_id FK
+    timestamptz expires_at
+  }
+  idempotency_key {
+    text user_id PK
+    text operation PK
+    text key PK
+    text fingerprint
+    jsonb response
     timestamptz expires_at
   }
 ```
@@ -113,4 +128,21 @@ sequenceDiagram
   B->>P: пошук ключа K
   P-->>B: збережена відповідь
   B-->>C: 201, те саме бронювання
+```
+
+## Вхід і перевірка доступу
+
+<!-- diagram: access -->
+```mermaid
+flowchart TD
+  request[запит до Web API] --> public{публічний маршрут?}
+  public -->|так| run[виконання]
+  public -->|ні| session{чинна сесія?}
+  session -->|ні| e401[401]
+  session -->|так| staff{функція персоналу?}
+  staff -->|так, роль user| e403[403]
+  staff -->|так, роль staff| run
+  staff -->|ні| owner[запит до бази з умовою user_id]
+  owner -->|рядка немає| e404[404]
+  owner -->|рядок є| run
 ```
