@@ -12,7 +12,7 @@ web:
 dpc:
   openapi: contracts/dpc.openapi.yaml
   base: http://localhost:8000
-  items: [О1.5, О2.2]
+  items: [О1.5, О2.2, О3.2]
   services: { api: compute }
   resource: { path: /v1/room-night/rt-standard, ok_field: invariant_ok }
   metrics: [queue_length, in_flight, rejected]

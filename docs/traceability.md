@@ -28,3 +28,7 @@
 | DPC | О2.2 | `integrate.worker.js`, `results/dpc-lab2/accuracy.csv` | `node experiments/dpc-lab2/run.mjs` | порядок 2 (середні, трапеції) і 4 (Сімпсон); похибки в межах оцінок |
 | DPC | О2.3 | `integrate.ts`, `experiments/dpc-lab2/` | `node experiments/dpc-lab2/run.mjs` | S₄ = 2,64 (block) і 3,19 (cyclic) за медіаною 5 прогонів |
 | DPC | О2.4 | `integrate.worker.js`, `results/dpc-lab2/shared-sum.csv` | `node experiments/dpc-lab2/run.mjs` | без синхронізації губиться 58–62 % суми; `lock` і `local` — похибка до 4·10⁻¹⁴ |
+| DPC | О3.1 | `backend/src/executor/`, `channels/task-producer.ts` | `node experiments/dpc-lab3/run.mjs` | `docker kill` виконавця: 4 його незавершені задачі виконав інший; 8 із 8 `done` |
+| DPC | О3.2 | `channels/channel-queue.ts` | `node experiments/dpc-lab3/run.mjs`, `make integration-test` | за виклику 2 с незавершених і відставання — не більше 8; без ліміту — 67 |
+| DPC | О3.3 | `channels/channel-store.ts` (`applyEffect`), `006_channel_effects.sql` | `make integration-test` | 8 одночасних доставок — одне бронювання, `deliveries=8`; повтор — те саме рішення |
+| DPC | О3.4 | `executor/task-executor.ts`, `platform/faults.ts` | `node experiments/dpc-lab3/run.mjs` | 5 раундів: дві спроби, `deliveries=2`, одне бронювання, інваріант дотримано |

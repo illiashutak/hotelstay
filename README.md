@@ -183,14 +183,49 @@ curl -s http://localhost:8000/v1/channel-bookings/demo-1 -H 'Authorization: Bear
   Примітив синхронізації — `Promise` на кожного обробника, що чекає; атомарність дає однопотоковий
   цикл подій (між перевіркою й зміною немає `await`). Порожня черга — обробник спить до
   наступного додавання.
-- Обробників рівно `WORKERS`; це асинхронні задачі одного процесу, бо робота — очікування
-  вводу-виводу.
+- Хто обробляє прийняті запити, задає `EXECUTION`: `local` — пул із рівно `WORKERS` асинхронних
+  обробників у `compute` (ЛР1; робота — очікування вводу-виводу); `tasks` — вузли-виконавці
+  (ЛР3, типово в Compose, див. нижче).
 - `GET /metrics`: `latency_ms` — час відповіді HTTP (останні 2000 відповідей), `completion_ms` —
   від приймання запиту каналу до завершення оброблення (останні 2000 запитів), `queue_length`,
   `in_flight`, `rejected`. Те саме у форматі Prometheus — `/metrics/prom`.
 - `RESOURCE_MODE=unsafe` вимикає захист ресурсу лише для досліду О1.4.
 - Прострочені бронювання сайту звільняє Web перед наступним переглядом залишку чи бронюванням;
   `compute` їх не змінює.
+
+### Задачі виконавців (`EXECUTION=tasks`)
+
+Замість Ray задачі роздає Kafka (методичка, п. 1.4, дозволяє іншу технологію з тими самими
+механізмами):
+
+| Механізм Ray | Тут |
+|---|---|
+| вузли-виконавці | дві копії сервісу `executor` (`ROLE=executor`), без доступу до бази |
+| задача | повідомлення теми `channel-tasks` із `request_id` |
+| повтор після відмови виконавця | непідтверджене зміщення дістає інший або перезапущений споживач (строк сесії 8 с) |
+| обмеження незавершених задач | `IN_FLIGHT_LIMIT` (типово 8) у диспетчері `compute`; решта чекає в черзі ЛР1 |
+| результат задачі | `PUT /v1/channel-effects/{request_id}` — приймач у `compute` |
+
+- Вузол виконує до `WORKERS` задач одночасно — по одному споживачу `kafkajs` на задачу; тема має
+  8 партицій.
+- Приймач однією транзакцією додає рядок `channel_effect` (ключ `request_id`), змінює ночі, створює
+  бронювання й записує рішення. Повторна доставка повертає збережене рішення й лише збільшує
+  `deliveries`. Помилка, яку повтор не виправить, дає рішення `failed`; тимчасова — 503, і
+  виконавець доставляє ефект знову.
+- Повтори не обмежені. Повільний виклик у повторі виконується знову: рівно один раз гарантовано
+  зміну в базі, а не звернення до каналу.
+- Запит, задачу якого вже подано, переживає перезапуск `compute`; запити з черги в пам'яті
+  позначаються `failed` (`interrupted`).
+
+Керована відмова виконавця після запису ефекту, до підтвердження задачі:
+
+```bash
+docker compose exec compute touch /faults/after_effect_before_ack
+```
+
+Після наступного запиту в журналі `docker compose logs compute executor` з'являться `fault.hit`,
+другий `task.started` і `effect.replayed`. Досліди ЛР3 — `node experiments/dpc-lab3/run.mjs`
+([умови й прогноз](experiments/dpc-lab3/README.md), [результати](results/dpc-lab3/summary.json)).
 
 Досліди — `node experiments/dpc-lab1/run.mjs` ([умови й прогноз](experiments/dpc-lab1/README.md),
 [результати](results/dpc-lab1/summary.json)). На Apple M4 (50 місць, 4 обробники, 60 клієнтів,
@@ -241,7 +276,7 @@ flowchart TB
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`, `src/forecast`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
 | `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
@@ -261,7 +296,8 @@ flowchart TB
 - Node.js 24 LTS і `make` — для тестів і лінту на хості;
 - вільні порти 8000–8002, 8080, 8081, 5432, 9094.
 
-Запуск зі стандартними параметрами:
+Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `compute`, два
+`executor`, PostgreSQL і Kafka; міграції та тема створюються самі):
 
 ```bash
 cp .env.example .env
@@ -285,7 +321,7 @@ cd frontend && npm ci && npm run build && npm start
 `http://localhost:8080`), а дозволене походження клієнта для API — `CLIENT_ORIGIN` у `.env`.
 
 Повна перевірка (залежності, типи, лінт, тести, контракти, збірка клієнта, стенд, інтеграційні
-тести на окремій базі `app_test` і тести стенда):
+тести на окремій базі `app_test` та окремих темах Kafka і тести стенда):
 
 ```bash
 make verify
@@ -317,7 +353,10 @@ docker compose down
 | `localhost:9094` | Kafka з хоста |
 
 Порти змінюються в `.env`. Тоді виправте адреси в `checks.yaml`, а тестам стенда передайте
-`NGINX_URL`, `APP_A_URL`, `APP_B_URL`, `COMPUTE_URL`, `DATABASE_URL`.
+`NGINX_URL`, `APP_A_URL`, `APP_B_URL`, `COMPUTE_URL`, `DATABASE_URL`, `TEST_KAFKA`.
+
+Параметри `.env` і типові значення — у [.env.example](.env.example); для DPC: `QUEUE_CAPACITY`
+(50), `WORKERS` (4), `EXECUTION` (`tasks`), `IN_FLIGHT_LIMIT` (8), `RESOURCE_MODE` (`locked`).
 
 Міграції застосовуються під час запуску; стан — [migrations/README.md](migrations/README.md).
 
@@ -349,6 +388,10 @@ docker compose down
 | DPC О2.2. Точність | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/accuracy.csv` |
 | DPC О2.3. Прискорення | `backend/src/forecast/` | дослід ЛР2, `results/dpc-lab2/speedup.csv` |
 | DPC О2.4. Спільна сума | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/shared-sum.csv` |
+| DPC О3.1. Задачі й повтор | `backend/src/executor/`, `channels/channel-queue.ts` | дослід ЛР3, `make integration-test` |
+| DPC О3.2. Ліміт незавершених | `channels/channel-queue.ts` | дослід ЛР3, `results/dpc-lab3/slowdown-*.csv` |
+| DPC О3.3. Атомарний ефект | `channels/effect-receiver.ts`, `migrations/006_channel_effects.sql` | `make integration-test` |
+| DPC О3.4. Відмова після ефекту | `executor/task-executor.ts` | дослід ЛР3, `results/dpc-lab3/fault.csv` |
 
 ## 7. Відмінності від каркасів
 
@@ -356,6 +399,8 @@ docker compose down
   замість `python -m http.server`.
 - Сервер — NestJS (TypeScript) замість Python. NestJS 11, а не 12: версія 12 постачається лише
   як ESM, і Jest запускає її тільки з експериментальним прапорцем Node.
+- Замість кластера Ray — Kafka та копії сервісу `executor`: задачі Ray пишуться лише на Python
+  або Java, а сервіс — TypeScript. Відповідність механізмів — у розділі про чергу каналів.
 - Один `compose.yaml` і один Kafka (`kafka`) для обох частин; сервіс DPC `api` називається
   `compute`.
 - Порти опубліковано лише на `127.0.0.1`, бо стенд використовує відомі паролі розробки.

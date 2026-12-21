@@ -9,6 +9,10 @@ flowchart TD
   nginx --> a[app-a · ROLE=api]
   nginx --> b[app-b · ROLE=api]
   dpc[Клієнт DPC] -->|:8000| compute[compute · ROLE=compute]
+  compute -->|задачі| kafka[(Kafka · channel-tasks)]
+  kafka --> executors[executor ×2 · ROLE=executor]
+  executors -->|PUT ефект| compute
+  compute --> pg
   a --> pg[(PostgreSQL)]
   b --> pg
   migrate[migrate] -->|SQL-міграції| pg
@@ -16,8 +20,8 @@ flowchart TD
 
 Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
 власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
-лише через nginx. Kafka вже піднімається разом зі стендом, але застосунок почне звертатися до неї пізніше, тому на
-схемі її ще немає.
+лише через nginx. Kafka несе задачі партнерського каналу від `compute` до виконавців; виконавці
+не мають доступу до бази й змінюють стан лише викликом приймача в `compute`.
 
 ## Дані
 
@@ -106,6 +110,32 @@ flowchart TD
 
 Критична секція — одна транзакція: блокування ночей у порядку дат, умовне зменшення залишку,
 рядок `channel_booking` і стан `done`. Повільний виклик виконується до неї.
+
+## Задачі виконавців і приймач ефектів
+
+<!-- diagram: channel-tasks -->
+```mermaid
+sequenceDiagram
+  participant C as compute
+  participant K as Kafka
+  participant E as executor
+  participant P as PostgreSQL
+  C->>K: задача {request_id},<br/>якщо є місце в ліміті
+  K->>E: задача
+  E->>E: виклик<br/>200–900 мс
+  E->>C: PUT ефект {request_id}
+  C->>P: одна транзакція:<br/>ключ, ночі, рішення
+  C-->>E: рішення
+  Note over E: after_effect_before_ack
+  E->>K: підтвердження
+  K->>E: без підтвердження<br/>задача приходить знову
+  E->>C: PUT з тим самим ключем
+  C-->>E: збережене рішення,<br/>deliveries = 2
+```
+
+Схема показує режим `EXECUTION=tasks`. Задача несе лише `request_id` — він же ключ ефекту, тому
+в усіх спробах однаковий. Приймач спершу додає рядок `channel_effect` з унікальним ключем:
+одночасна чи повторна доставка на ньому зупиняється й дістає збережене рішення.
 
 ## Повтор бронювання після втраченої відповіді
 
