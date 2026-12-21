@@ -1,0 +1,105 @@
+{
+  "last_room": {
+    "rounds": 20,
+    "requests_per_round": 30,
+    "statuses": {
+      "201": 49,
+      "409": 551
+    },
+    "nights_overbooked": 0,
+    "rounds_with_partial_booking": 0
+  },
+  "lost_response": {
+    "first_attempt": "no response: UND_ERR_SOCKET",
+    "state_after_first_attempt": {
+      "bookings": 1,
+      "keys": 1,
+      "nights": [
+        {
+          "night": "2027-06-01",
+          "taken": 1,
+          "booked": 1
+        },
+        {
+          "night": "2027-06-02",
+          "taken": 1,
+          "booked": 1
+        }
+      ]
+    },
+    "repeat_through_app_b": {
+      "status": 201,
+      "booking_id": "64d4e899-55c1-4eee-b32c-e76d35e9f270"
+    },
+    "state_after_repeat": {
+      "bookings": 1,
+      "keys": 1,
+      "nights": [
+        {
+          "night": "2027-06-01",
+          "taken": 1,
+          "booked": 1
+        },
+        {
+          "night": "2027-06-02",
+          "taken": 1,
+          "booked": 1
+        }
+      ]
+    },
+    "log": [
+      {
+        "instance": "app-b",
+        "message": "idempotent replay"
+      },
+      {
+        "instance": "app-a",
+        "message": "fault.hit",
+        "place": "after_commit_before_response"
+      }
+    ]
+  },
+  "client_retries": {
+    "attempts": [
+      {
+        "status": 503,
+        "ms": 9
+      },
+      {
+        "status": 201,
+        "ms": 47
+      }
+    ],
+    "pauses_ms": [
+      1000
+    ],
+    "booking_id": "502cc9c5-bfa7-42d3-aa5e-f310cacad8fc",
+    "state": {
+      "bookings": 1,
+      "keys": 1,
+      "nights": [
+        {
+          "night": "2027-06-01",
+          "taken": 1,
+          "booked": 1
+        },
+        {
+          "night": "2027-06-02",
+          "taken": 1,
+          "booked": 1
+        }
+      ]
+    },
+    "log": [
+      {
+        "instance": "app-b",
+        "message": "fault.hit",
+        "place": "after_commit_before_response"
+      },
+      {
+        "instance": "app-a",
+        "message": "idempotent replay"
+      }
+    ]
+  }
+}
