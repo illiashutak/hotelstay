@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { APP_CONFIG, type AppConfig } from './config';
 import { JsonLogger } from './json-logger';
+import { Metrics } from './metrics';
 import { ProblemFilter } from './problem.filter';
 import { requestLog } from './request-log.middleware';
 
@@ -11,7 +12,7 @@ export function configureApp(app: NestExpressApplication): void {
   // ETag is set only where the contract defines one
   app.set('etag', false);
   // registered before init, so it also covers requests that fail in the body parser
-  app.use(requestLog(logger));
+  app.use(requestLog(logger, app.get(Metrics)));
   app.useGlobalFilters(new ProblemFilter(logger));
   const config = app.get<AppConfig>(APP_CONFIG);
   if (config.role === 'api') {

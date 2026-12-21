@@ -65,6 +65,11 @@ services:
     environment:
       ROLE: compute
       INSTANCE: compute
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      API_TOKEN: ${API_TOKEN:-dev-token}
+      QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
+      WORKERS: ${WORKERS:-4}
+      RESOURCE_MODE: ${RESOURCE_MODE:-locked}
     ports:
       - "127.0.0.1:${COMPUTE_PORT:-8000}:8000"
 

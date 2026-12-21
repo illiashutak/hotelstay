@@ -2,11 +2,17 @@ import { loadConfig } from '../../src/platform/config';
 
 describe('loadConfig', () => {
   it('names the instance after the role by default', () => {
-    expect(loadConfig({ ROLE: 'compute' })).toMatchObject({
+    const env = { ROLE: 'compute', DATABASE_URL: 'postgresql://db', API_TOKEN: 't' };
+    expect(loadConfig(env)).toMatchObject({
       role: 'compute',
       instance: 'compute',
       port: 8000,
       holdTtlSeconds: 1800,
+      queueCapacity: 50,
+      workers: 4,
+      resourceMode: 'locked',
+      slowCallMinMs: 200,
+      slowCallMaxMs: 900,
     });
   });
 
@@ -19,13 +25,19 @@ describe('loadConfig', () => {
     });
   });
 
+  const valid = { ROLE: 'compute', DATABASE_URL: 'postgresql://db', API_TOKEN: 't' };
+
   it.each([
     {},
-    { ROLE: 'unknown' },
-    { ROLE: 'compute', PORT: 'x' },
-    { ROLE: 'compute', PORT: '0' },
-    { ROLE: 'compute', HOLD_TTL_SECONDS: '-1' },
-    { ROLE: 'api' },
+    { ...valid, ROLE: 'unknown' },
+    { ...valid, PORT: 'x' },
+    { ...valid, PORT: '0' },
+    { ...valid, HOLD_TTL_SECONDS: '-1' },
+    { ...valid, DATABASE_URL: '' },
+    { ...valid, API_TOKEN: '' },
+    { ...valid, WORKERS: '0' },
+    { ...valid, RESOURCE_MODE: 'off' },
+    { ...valid, SLOW_CALL_MIN_MS: '500', SLOW_CALL_MAX_MS: '100' },
   ])('refuses to start with %j', (env) => {
     expect(() => loadConfig(env)).toThrow();
   });

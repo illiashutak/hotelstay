@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from './config';
 import { HealthController } from './health.controller';
 import { JsonLogger } from './json-logger';
+import { Metrics } from './metrics';
 
 @Module({})
 export class PlatformModule {
@@ -13,8 +14,9 @@ export class PlatformModule {
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: JsonLogger, useValue: new JsonLogger(config.instance) },
+        { provide: Metrics, useValue: new Metrics() },
       ],
-      exports: [APP_CONFIG, JsonLogger],
+      exports: [APP_CONFIG, JsonLogger, Metrics],
     };
   }
 }

@@ -19,6 +19,7 @@ export class ProblemFilter implements ExceptionFilter {
       this.logger.error(error.message, error.stack, 'ProblemFilter');
     }
 
+    response.set(headers(exception));
     response
       .status(status)
       .type('application/problem+json')
@@ -39,4 +40,10 @@ function detail(exception: unknown): string | undefined {
   const body = exception instanceof HttpException ? exception.getResponse() : undefined;
   const text = typeof body === 'object' ? (body as { detail?: unknown }).detail : undefined;
   return typeof text === 'string' ? text : undefined;
+}
+
+function headers(exception: unknown): Record<string, string> {
+  const body = exception instanceof HttpException ? exception.getResponse() : undefined;
+  const value = typeof body === 'object' ? (body as { headers?: unknown }).headers : undefined;
+  return (value ?? {}) as Record<string, string>;
 }

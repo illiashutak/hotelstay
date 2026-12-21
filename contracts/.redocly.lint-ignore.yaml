@@ -6,3 +6,8 @@ web.openapi.yaml:
 dpc.openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1health/get/responses'
+    - '#/paths/~1metrics/get/responses'
+    - '#/paths/~1metrics~1prom/get/responses'
+  # {uuid} is replaced by the sender with a new id before the request is made
+  no-invalid-media-type-examples:
+    - '#/paths/~1v1~1channel-bookings/post/requestBody/content/application~1json/examples/normal/value/request_id'

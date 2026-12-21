@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { ChannelStore } from '../../src/channels/channel-store';
 import { loadConfig } from '../../src/platform/config';
 import { configureApp } from '../../src/platform/configure-app';
 import { JsonLogger } from '../../src/platform/json-logger';
@@ -29,11 +30,15 @@ describe.each(['api', 'compute'] as const)('HTTP platform of the %s role', (role
       ROLE: role,
       INSTANCE: 'test-1',
       DATABASE_URL: 'postgresql://unused',
+      API_TOKEN: 'unused',
     });
     const module = await Test.createTestingModule({
       imports: [rootModule(config)],
       controllers: [FailingController],
     })
+      // compute looks for interrupted requests when it starts
+      .overrideProvider(ChannelStore)
+      .useValue({ failInterrupted: () => Promise.resolve(0) })
       .overrideProvider(JsonLogger)
       .useValue(new JsonLogger('test-1', (line) => lines.push(line)))
       .compile();

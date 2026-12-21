@@ -6,12 +6,22 @@ export interface AppConfig {
   /** Name of this process in logs and in GET /health. */
   instance: string;
   port: number;
-  /** Required by the api role. */
+  /** Required by the api and compute roles. */
   databaseUrl: string;
   /** How long an unpaid booking keeps its rooms. */
   holdTtlSeconds: number;
   /** The only foreign origin whose pages may call the Web API from a browser. */
   clientOrigin: string;
+  /** Bearer token of the /v1 routes of compute. */
+  apiToken: string;
+  /** Channel requests that may wait for a worker. */
+  queueCapacity: number;
+  workers: number;
+  /** `unsafe` removes the protection of the resource, for the experiment of item O1.4 only. */
+  resourceMode: 'locked' | 'unsafe';
+  /** Duration of the simulated confirmation in the sales channel. */
+  slowCallMinMs: number;
+  slowCallMaxMs: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -30,19 +40,37 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`PORT must be a port number, got '${env['PORT'] ?? ''}'`);
   }
   const databaseUrl = env['DATABASE_URL'] ?? '';
-  if (role === 'api' && !databaseUrl) {
-    throw new Error('DATABASE_URL is required by the api role');
+  if (!databaseUrl) {
+    throw new Error(`DATABASE_URL is required by the ${role} role`);
   }
-  const holdTtlSeconds = Number(env['HOLD_TTL_SECONDS'] || 1800);
-  if (!Number.isInteger(holdTtlSeconds) || holdTtlSeconds < 1) {
-    throw new Error(`HOLD_TTL_SECONDS must be a positive number of seconds`);
+  const apiToken = env['API_TOKEN'] ?? '';
+  if (role === 'compute' && !apiToken) {
+    throw new Error('API_TOKEN is required by the compute role');
   }
+  const integer = (name: string, fallback: number, min: number) => {
+    const value = Number(env[name] || fallback);
+    if (!Number.isInteger(value) || value < min) {
+      throw new Error(`${name} must be an integer not less than ${min}, got '${env[name] ?? ''}'`);
+    }
+    return value;
+  };
+  const resourceMode = env['RESOURCE_MODE'] || 'locked';
+  if (resourceMode !== 'locked' && resourceMode !== 'unsafe') {
+    throw new Error(`RESOURCE_MODE must be locked or unsafe, got '${resourceMode}'`);
+  }
+  const slowCallMinMs = integer('SLOW_CALL_MIN_MS', 200, 0);
   return {
     role,
     port,
     instance: env['INSTANCE'] || role,
     databaseUrl,
-    holdTtlSeconds,
+    holdTtlSeconds: integer('HOLD_TTL_SECONDS', 1800, 1),
     clientOrigin: env['CLIENT_ORIGIN'] || 'http://localhost:8081',
+    apiToken,
+    queueCapacity: integer('QUEUE_CAPACITY', 50, 1),
+    workers: integer('WORKERS', 4, 1),
+    resourceMode,
+    slowCallMinMs,
+    slowCallMaxMs: integer('SLOW_CALL_MAX_MS', 900, slowCallMinMs),
   };
 }

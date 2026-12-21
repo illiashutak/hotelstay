@@ -1,4 +1,6 @@
 /** Checks of the running Compose stand (core profile). Started by `make verify`. */
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from 'pg';
 
 const NGINX = process.env['NGINX_URL'] ?? 'http://localhost:8080';
@@ -74,5 +76,38 @@ describe('booking through nginx', () => {
 
     const cancelled = await fetch(`${url}/cancel`, { method: 'POST', headers });
     expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
+  });
+});
+
+describe('channel booking on compute', () => {
+  const headers = {
+    Authorization: `Bearer ${process.env['API_TOKEN'] ?? 'dev-token'}`,
+    'Content-Type': 'application/json',
+  };
+  const base = INSTANCES.compute;
+
+  it('accepts a request, confirms it and keeps the invariant', async () => {
+    const accepted = await fetch(`${base}/v1/channel-bookings`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        request_id: `stand-${randomUUID()}`,
+        room_type_id: 'rt-standard',
+        check_in: '2027-09-01',
+        nights: 1,
+      }),
+    });
+    expect(accepted.status).toBe(202);
+
+    let state = 'queued';
+    for (let attempt = 0; attempt < 100 && ['queued', 'processing'].includes(state); attempt += 1) {
+      await sleep(100);
+      const response = await fetch(`${base}${accepted.headers.get('location')}`, { headers });
+      state = ((await response.json()) as { state: string }).state;
+    }
+    // rejected only when the stand was loaded until the night sold out
+    expect(['done', 'rejected']).toContain(state);
+    const resource = await fetch(`${base}/v1/room-night/rt-standard`, { headers });
+    expect(await resource.json()).toMatchObject({ invariant_ok: true });
   });
 });

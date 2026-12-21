@@ -7,10 +7,13 @@ info:
     `application/problem+json`). Кожна відповідь має заголовок `X-Request-ID`.
 servers:
   - url: http://localhost:8000
-security: []
+security:
+  - apiToken: []
 tags:
   - name: service
     description: Службові маршрути
+  - name: channels
+    description: Бронювання партнерських каналів і стан ресурсу
 paths:
   /health:
     get:
@@ -39,3 +42,247 @@ paths:
               examples:
                 alive:
                   value: { status: ok, instance: compute }
+  /metrics:
+    get:
+      tags: [service]
+      operationId: getMetrics
+      summary: Метрики черги, обробників і затримок
+      security: []
+      responses:
+        '200':
+          description: Поточні значення
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Metrics' }
+  /metrics/prom:
+    get:
+      tags: [service]
+      operationId: getMetricsPrometheus
+      summary: Ті самі метрики у форматі Prometheus
+      security: []
+      responses:
+        '200':
+          description: Поточні значення
+          content:
+            text/plain:
+              schema: { type: string }
+  /v1/channel-bookings:
+    post:
+      tags: [channels]
+      operationId: createChannelBooking
+      summary: Прийняти бронювання партнерського каналу в обмежену чергу
+      description: Відповідь 202 надходить до оброблення; результат читають за `Location`.
+      x-course: receiver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChannelBookingCreate' }
+            examples:
+              normal:
+                value:
+                  request_id: 'ch-{uuid}'
+                  room_type_id: rt-standard
+                  check_in: '2027-09-01'
+                  nights: 1
+      responses:
+        '202':
+          description: Прийнято в чергу
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelBooking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/QueueFull' }
+  /v1/channel-bookings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [channels]
+      operationId: getChannelBooking
+      summary: Стан запиту; перше читання кінцевого стану фіксується як видача результату
+      x-course: request-state
+      responses:
+        '200':
+          description: Стан запиту
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelBooking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/room-night/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Ідентифікатор типу номера
+        schema: { type: string }
+        example: rt-standard
+    get:
+      tags: [channels]
+      operationId: getRoomNight
+      summary: Залишок типу номера за ночами та перевірка інваріанта
+      description: |
+        `invariant_ok` істинний, коли на кожну ніч чинних бронювань обох каналів не більше, ніж
+        номерів, а `available` дорівнює `rooms` мінус їхня кількість.
+      x-course: resource-state
+      responses:
+        '200':
+          description: Стан ресурсу
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoomNightState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    apiToken:
+      type: http
+      scheme: bearer
+      description: Токен `API_TOKEN` з налаштувань стенда
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Пошкоджений JSON
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Немає або неправильний токен
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Ресурсу немає
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Запит із таким `request_id` уже прийнято
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: Неправильні дані
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    QueueFull:
+      description: Черга заповнена, запит не прийнято
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+    ChannelBookingCreate:
+      type: object
+      additionalProperties: false
+      required: [request_id, room_type_id, check_in, nights]
+      properties:
+        request_id:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{1,64}$'
+          description: Ключ запиту каналу; за ним підтвердження застосовується один раз
+        room_type_id: { type: string, minLength: 1, maxLength: 64 }
+        check_in: { type: string, format: date }
+        nights: { type: integer, minimum: 1, maximum: 30 }
+    ChannelBooking:
+      type: object
+      required: [id, state, request_id, room_type_id, check_in, nights, reason, booking_id,
+                 marks, timings_ms]
+      properties:
+        id: { type: string }
+        request_id: { type: string }
+        state: { type: string, enum: [queued, processing, done, rejected, failed] }
+        room_type_id: { type: string }
+        check_in: { type: string, format: date }
+        nights: { type: integer }
+        reason:
+          description: |
+            Причина відмови: sold_out, not_on_sale, unknown_room_type, past_date (rejected),
+            processing_error, interrupted (failed)
+          type: [string, 'null']
+        booking_id:
+          description: Ідентифікатор підтвердженого бронювання
+          type: [string, 'null']
+        marks:
+          type: object
+          description: Позначки монотонного годинника процесу-приймача, наносекунди
+          required: [received, started, finished, delivered]
+          properties:
+            received: { type: string }
+            started: { type: [string, 'null'] }
+            finished: { type: [string, 'null'] }
+            delivered: { type: [string, 'null'] }
+        timings_ms:
+          type: object
+          required: [queue_wait, processing, delivery_wait]
+          properties:
+            queue_wait: { type: [number, 'null'], description: started − received }
+            processing: { type: [number, 'null'], description: finished − started }
+            delivery_wait: { type: [number, 'null'], description: delivered − finished }
+    RoomNightState:
+      type: object
+      required: [room_type_id, rooms, invariant_ok, nights]
+      properties:
+        room_type_id: { type: string }
+        rooms: { type: integer }
+        invariant_ok: { type: boolean }
+        nights:
+          description: Лише ночі, на які є бронювання або залишок менший за rooms
+          type: array
+          items:
+            type: object
+            required: [night, available, booked]
+            properties:
+              night: { type: string, format: date }
+              available: { type: integer }
+              booked: { type: integer, description: Чинні бронювання обох каналів }
+    Percentiles:
+      type: object
+      required: [p50, p95, p99]
+      properties:
+        p50: { type: [number, 'null'] }
+        p95: { type: [number, 'null'] }
+        p99: { type: [number, 'null'] }
+    Metrics:
+      type: object
+      required: [uptime_s, latency_ms, completion_ms, queue_length, in_flight, rejected, responses]
+      properties:
+        uptime_s: { type: number }
+        latency_ms:
+          description: Час відповіді HTTP; вибірка — останні 2000 відповідей
+          $ref: '#/components/schemas/Percentiles'
+        completion_ms:
+          description: |
+            Від приймання запиту каналу до завершення оброблення; вибірка — останні 2000
+            завершених запитів
+          $ref: '#/components/schemas/Percentiles'
+        queue_length: { type: integer, description: 'Запити, що чекають обробника' }
+        in_flight: { type: integer, description: 'Запити, які обробники обробляють зараз' }
+        rejected: { type: integer, description: 'Відповіді 429 від запуску процесу' }
+        responses:
+          type: object
+          description: Кількість відповідей HTTP за кодом
+          additionalProperties: { type: integer }

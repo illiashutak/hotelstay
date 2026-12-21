@@ -21,8 +21,8 @@ export interface TestApi {
   close(): Promise<void>;
 }
 
-export async function startApi(): Promise<TestApi> {
-  const config = loadConfig({ ROLE: 'api', DATABASE_URL: TEST_DATABASE_URL });
+export async function startApp(env: Record<string, string>): Promise<NestExpressApplication> {
+  const config = loadConfig({ DATABASE_URL: TEST_DATABASE_URL, ...env });
   const module = await Test.createTestingModule({ imports: [rootModule(config)] })
     .overrideProvider(JsonLogger)
     .useValue(new JsonLogger('test', () => undefined))
@@ -31,6 +31,11 @@ export async function startApi(): Promise<TestApi> {
   configureApp(app);
   // one listening server for all requests, including parallel ones
   await app.listen(0, '127.0.0.1');
+  return app;
+}
+
+export async function startApi(): Promise<TestApi> {
+  const app = await startApp({ ROLE: 'api' });
   const server = () => app.getHttpServer() as App;
 
   const db = new Client({ connectionString: TEST_DATABASE_URL });
