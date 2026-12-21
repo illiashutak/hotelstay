@@ -11,3 +11,8 @@
 | Web | О1.5 | `backend/src/bookings/cursor.ts`, `bookings.service.ts` | `make integration-test` | усі сторінки без пропусків і повторів за рівного часу; пошкоджений курсор — 400; чужих рядків немає |
 | Web | О1.7 | `frontend/`, `frontend/test/api.test.ts` | `cd frontend && npm test` | бронювання, 409 у форматі Problem Details, усі сторінки списку, невідомі поля не заважають |
 | Web | О1.6 | `compose.yaml`, `configs/nginx/nginx.conf`, `backend/src/platform/`, `backend/test/unit/http-platform.spec.ts`, `backend/test/stand/core.spec.ts` | `make verify` | `/health` відповідає на `app-a`, `app-b` і через nginx; є `X-Request-ID` і рядок JSON на запит; токен, тіло й параметри запиту в журнал не потрапляють |
+| DPC | О1.1 | `backend/src/channels/channels.controller.ts`, `channel-store.ts`, `migrations/003_channel_bookings.sql` | `make integration-test` | 202 до оброблення; кожен прийнятий запит доходить до `done`, `rejected` або `failed` |
+| DPC | О1.2 | `backend/src/channels/bounded-queue.ts`, `experiments/dpc-lab1/` | `node experiments/dpc-lab1/run.mjs` | черга не довша за 50; 429 з `Retry-After`; p95 `/health` під перевантаженням 5,1 мс (межа 100) |
+| DPC | О1.3 | `backend/src/channels/channel-queue.ts` | `make integration-test` | рівно `WORKERS` обробників; приймання не чекає на повільний виклик |
+| DPC | О1.4 | `channel-store.ts`, `reserve-unsafe.ts` | `node experiments/dpc-lab1/run.mjs` | unsafe: 8 бронювань на 5 номерів, `invariant_ok=false`; locked: 5, `true` |
+| DPC | О1.5 | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід і `make integration-test` | позначки впорядковані; `/metrics` має чергу, обробку й відмови |

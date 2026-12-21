@@ -15,8 +15,8 @@
 кількості номерів цього типу**, а кілька ночей бронюються всі або жодної.
 
 Зараз реалізовано: пошук готелів і залишку за ночами, бронювання, список і скасування своїх
-бронювань, браузерний клієнт, а також фундамент (балансування, `/health`, журнал, помилки,
-міграції). Входу ще немає: користувача називає заголовок `X-User-Id`. Стан виконання пунктів —
+бронювань, браузерний клієнт, бронювання партнерських каналів через обмежену чергу з метриками, а
+також фундамент (балансування, `/health`, журнал, помилки, міграції). Входу ще немає: користувача називає заголовок `X-User-Id`. Стан виконання пунктів —
 у [docs/traceability.md](docs/traceability.md).
 
 ## 3. Модель області
@@ -77,12 +77,47 @@ stateDiagram-v2
 Схема, компоненти й транзакція бронювання — [docs/architecture.md](docs/architecture.md).
 Рішення — [ADR 0001: один залишок номероночей для двох каналів](docs/adr/0001-room-night-two-channels.md).
 
+## Черга партнерських каналів (DPC)
+
+Маршрути `compute` описано в [contracts/dpc.openapi.yaml](contracts/dpc.openapi.yaml);
+усі `/v1` потребують `Authorization: Bearer $API_TOKEN`.
+
+```bash
+curl -i -X POST http://localhost:8000/v1/channel-bookings -H 'Authorization: Bearer dev-token' -H 'Content-Type: application/json' -d '{"request_id":"demo-1","room_type_id":"rt-standard","check_in":"2027-09-01","nights":1}'
+```
+
+```bash
+curl -s http://localhost:8000/v1/channel-bookings/demo-1 -H 'Authorization: Bearer dev-token'
+```
+
+- Стани: `queued → processing → done | rejected | failed`. `rejected` — правило предметної
+  області (`sold_out`, `not_on_sale`, `unknown_room_type`, `past_date`), `failed` — помилка
+  оброблення (`processing_error`) або перезапуск (`interrupted`).
+- Черга — `BoundedQueue` (`backend/src/channels/bounded-queue.ts`) місткості `QUEUE_CAPACITY`.
+  Примітив синхронізації — `Promise` на кожного обробника, що чекає; атомарність дає однопотоковий
+  цикл подій (між перевіркою й зміною немає `await`). Порожня черга — обробник спить до
+  наступного додавання.
+- Обробників рівно `WORKERS`; це асинхронні задачі одного процесу, бо робота — очікування
+  вводу-виводу.
+- `GET /metrics`: `latency_ms` — час відповіді HTTP (останні 2000 відповідей), `completion_ms` —
+  від приймання запиту каналу до завершення оброблення (останні 2000 запитів), `queue_length`,
+  `in_flight`, `rejected`. Те саме у форматі Prometheus — `/metrics/prom`.
+- `RESOURCE_MODE=unsafe` вимикає захист ресурсу лише для досліду О1.4.
+- Прострочені бронювання сайту звільняє Web перед наступним переглядом залишку чи бронюванням;
+  `compute` їх не змінює.
+
+Досліди — `node experiments/dpc-lab1/run.mjs` ([умови й прогноз](experiments/dpc-lab1/README.md),
+[результати](results/dpc-lab1/summary.json)). На Apple M4 (50 місць, 4 обробники, 60 клієнтів,
+20 с): прийнято 198 запитів, 22 409 відмов 429, p95 `/health` 5,1 мс; без синхронізації 8
+бронювань на 5 номерів, із блокуванням — 5.
+
 ## 4. Структура репозиторію
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
+| `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
 | `contracts/` | OpenAPI Web і DPC — джерело правди для маршрутів |
 | `migrations/` | SQL-міграції |
@@ -171,6 +206,12 @@ docker compose down
 | Web О1.5. Список із курсором | `backend/src/bookings/` | `make integration-test` |
 | Web О1.6. Система, живучість і журнал | `compose.yaml`, `backend/src/platform/` | `make verify` |
 | Web О1.7. Клієнт | `frontend/` | `cd frontend && npm test`; вручну на http://localhost:8081 |
+
+| DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
+| DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
+| DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |
+| DPC О1.4. Захист ресурсу | `channel-store.ts`, `reserve-unsafe.ts` | дослід ЛР1 |
+| DPC О1.5. Час і метрики | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід ЛР1, `GET /metrics` |
 
 ## 7. Відмінності від каркасів
 
