@@ -6,6 +6,12 @@ export interface AppConfig {
   /** Name of this process in logs and in GET /health. */
   instance: string;
   port: number;
+  /** Required by the api role. */
+  databaseUrl: string;
+  /** How long an unpaid booking keeps its rooms. */
+  holdTtlSeconds: number;
+  /** The only foreign origin whose pages may call the Web API from a browser. */
+  clientOrigin: string;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -23,5 +29,20 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`PORT must be a port number, got '${env['PORT'] ?? ''}'`);
   }
-  return { role, port, instance: env['INSTANCE'] || role };
+  const databaseUrl = env['DATABASE_URL'] ?? '';
+  if (role === 'api' && !databaseUrl) {
+    throw new Error('DATABASE_URL is required by the api role');
+  }
+  const holdTtlSeconds = Number(env['HOLD_TTL_SECONDS'] || 1800);
+  if (!Number.isInteger(holdTtlSeconds) || holdTtlSeconds < 1) {
+    throw new Error(`HOLD_TTL_SECONDS must be a positive number of seconds`);
+  }
+  return {
+    role,
+    port,
+    instance: env['INSTANCE'] || role,
+    databaseUrl,
+    holdTtlSeconds,
+    clientOrigin: env['CLIENT_ORIGIN'] || 'http://localhost:8081',
+  };
 }

@@ -7,10 +7,15 @@ info:
     `application/problem+json`). Кожна відповідь має заголовок `X-Request-ID`.
 servers:
   - url: http://localhost:8080
-security: []
+security:
+  - userId: []
 tags:
   - name: service
     description: Службові маршрути
+  - name: catalog
+    description: Готелі, типи номерів і залишок за ночами
+  - name: bookings
+    description: Бронювання гостя
 paths:
   /health:
     get:
@@ -39,3 +44,286 @@ paths:
               examples:
                 alive:
                   value: { status: ok, instance: app-a }
+  /v1/hotels:
+    get:
+      tags: [catalog]
+      operationId: listHotels
+      summary: Готелі з типами номерів
+      security: []
+      responses:
+        '200':
+          description: Усі готелі
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Hotel' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/room-types/{id}/availability:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [catalog]
+      operationId: getAvailability
+      summary: Залишок і ціни за ночами проміжку [from, to)
+      security: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Перша ніч
+          schema: { type: string, format: date }
+          example: '2027-06-01'
+        - name: to
+          in: query
+          required: true
+          description: День після останньої ночі; не більше 62 ночей від from
+          schema: { type: string, format: date }
+          example: '2027-06-08'
+      responses:
+        '200':
+          description: Ночі проміжку, що є в продажу
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/bookings:
+    get:
+      tags: [bookings]
+      operationId: listBookings
+      summary: Мої бронювання, від найновіших
+      x-course: list
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Непрозорий курсор з `next_cursor` попередньої сторінки
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Сторінка списку
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Booking' }
+                  next_cursor:
+                    description: null — це остання сторінка
+                    type: [string, 'null']
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    post:
+      tags: [bookings]
+      operationId: createBooking
+      summary: Забронювати тип номера на кілька ночей (усі ночі або жодної)
+      description: |
+        В одній транзакції перевіряє залишок кожної ночі, зменшує його на один і створює
+        бронювання у стані `held`, яке чекає передоплати до `expires_at`.
+      x-course: main
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingCreate' }
+            examples:
+              normal:
+                summary: Вільних номерів достатньо
+                value: { room_type_id: rt-standard, check_in: '2027-06-01', nights: 2 }
+              scarce:
+                summary: Тип з одним номером — для досліду гонки
+                value: { room_type_id: rt-attic, check_in: '2027-06-10', nights: 2 }
+                x-capacity: 1
+              missing:
+                summary: Такого типу номера немає — 404
+                value: { room_type_id: rt-missing, check_in: '2027-06-01', nights: 1 }
+      responses:
+        '201':
+          description: Створено
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/bookings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [bookings]
+      operationId: getBooking
+      summary: Одне своє бронювання (чуже — 404)
+      x-course: object
+      responses:
+        '200':
+          description: Бронювання
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/bookings/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [bookings]
+      operationId: cancelBooking
+      summary: Скасувати бронювання й повернути ночі
+      description: Повторне скасування повертає той самий стан і не повертає ночі вдруге.
+      x-course: cancel
+      responses:
+        '200':
+          description: Поточний стан після скасування
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    userId:
+      type: apiKey
+      in: header
+      name: X-User-Id
+      description: Ідентифікатор користувача з демоданих (тимчасово, до появи входу)
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  headers:
+    RequestId:
+      description: Ідентифікатор запиту для журналу
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Пошкоджений JSON або курсор
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Користувач невідомий
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Ресурсу немає
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Ресурсу не вистачає або стан не дозволяє дію
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: Неправильні дані
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InternalError:
+      description: Неочікувана помилка
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+    Hotel:
+      type: object
+      required: [id, name, tz, currency, check_in_time, room_types]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        tz: { type: string, description: Назва часової зони IANA }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        check_in_time: { type: string, pattern: '^[0-9]{2}:[0-9]{2}$', description: Місцевий час заїзду }
+        room_types:
+          type: array
+          items:
+            type: object
+            required: [id, name, rooms]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              rooms: { type: integer, minimum: 1 }
+    Availability:
+      type: object
+      required: [room_type_id, currency, nights]
+      properties:
+        room_type_id: { type: string }
+        currency: { type: string }
+        nights:
+          type: array
+          items:
+            type: object
+            required: [night, available, price_minor, closed]
+            properties:
+              night: { type: string, format: date }
+              available: { type: integer, minimum: 0 }
+              price_minor: { type: integer, minimum: 1 }
+              closed: { type: boolean }
+    BookingCreate:
+      type: object
+      additionalProperties: false
+      required: [room_type_id, check_in, nights]
+      properties:
+        room_type_id: { type: string, minLength: 1 }
+        check_in: { type: string, format: date, description: Не раніше сьогодні за часом готелю }
+        nights: { type: integer, minimum: 1, maximum: 30 }
+        guest_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Типово — ім'я користувача
+    Booking:
+      type: object
+      required:
+        [id, hotel_id, room_type_id, check_in, nights, guest_name, total_minor, prepayment_minor,
+         currency, status, version, created_at, expires_at]
+      properties:
+        id: { type: string }
+        hotel_id: { type: string }
+        room_type_id: { type: string }
+        check_in: { type: string, format: date }
+        nights: { type: integer }
+        guest_name: { type: string }
+        total_minor: { type: integer, description: Сума цін усіх ночей у мінімальних одиницях }
+        prepayment_minor: { type: integer, description: Ціна першої ночі }
+        currency: { type: string }
+        status: { type: string, enum: [held, confirmed, cancelled, expired] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        expires_at:
+          description: До якої миті бронювання чекає передоплати
+          type: [string, 'null']
+          format: date-time

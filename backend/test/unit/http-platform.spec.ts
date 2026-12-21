@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { loadConfig } from '../../src/platform/config';
 import { configureApp } from '../../src/platform/configure-app';
 import { JsonLogger } from '../../src/platform/json-logger';
 import { rootModule } from '../../src/roles/root-module';
@@ -23,7 +24,12 @@ describe.each(['api', 'compute'] as const)('HTTP platform of the %s role', (role
   const requests = () => logged().filter((entry) => entry['message'] === 'request');
 
   beforeAll(async () => {
-    const config = { role, instance: 'test-1', port: 0 };
+    // the pool connects only on the first query, and these tests make none
+    const config = loadConfig({
+      ROLE: role,
+      INSTANCE: 'test-1',
+      DATABASE_URL: 'postgresql://unused',
+    });
     const module = await Test.createTestingModule({
       imports: [rootModule(config)],
       controllers: [FailingController],

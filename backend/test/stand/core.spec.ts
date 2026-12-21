@@ -56,3 +56,23 @@ describe('core stand', () => {
     }
   });
 });
+
+describe('booking through nginx', () => {
+  const headers = { 'X-User-Id': 'u-guest1', 'Content-Type': 'application/json' };
+
+  it('books, reads and cancels on the stand with its demo data', async () => {
+    const created = await fetch(`${NGINX}/v1/bookings`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ room_type_id: 'rt-standard', check_in: '2027-06-01', nights: 2 }),
+    });
+    expect(created.status).toBe(201);
+    const url = `${NGINX}${created.headers.get('location')}`;
+
+    const read = await fetch(url, { headers });
+    expect(await read.json()).toMatchObject({ status: 'held' });
+
+    const cancelled = await fetch(`${url}/cancel`, { method: 'POST', headers });
+    expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
+  });
+});

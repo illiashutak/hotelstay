@@ -43,6 +43,9 @@ services:
     environment:
       ROLE: api
       INSTANCE: app-a
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
     ports:
       - "127.0.0.1:${APP_A_PORT:-8001}:8000"
 
@@ -51,6 +54,9 @@ services:
     environment:
       ROLE: api
       INSTANCE: app-b
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
     ports:
       - "127.0.0.1:${APP_B_PORT:-8002}:8000"
 

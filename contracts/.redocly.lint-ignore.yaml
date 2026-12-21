@@ -1,7 +1,8 @@
-# The liveness route has no client errors to describe.
+# Routes without input have no client errors to describe.
 web.openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1health/get/responses'
+    - '#/paths/~1v1~1hotels/get/responses'
 dpc.openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1health/get/responses'

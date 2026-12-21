@@ -27,8 +27,16 @@ export class ProblemFilter implements ExceptionFilter {
           type: 'about:blank',
           title: STATUS_CODES[status] ?? 'Error',
           status,
+          detail: detail(exception),
           instance: request.path,
         }),
       );
   }
+}
+
+/** Only explanations written by the service itself (see problem()) reach the client. */
+function detail(exception: unknown): string | undefined {
+  const body = exception instanceof HttpException ? exception.getResponse() : undefined;
+  const text = typeof body === 'object' ? (body as { detail?: unknown }).detail : undefined;
+  return typeof text === 'string' ? text : undefined;
 }

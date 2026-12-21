@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { APP_CONFIG, type AppConfig } from './config';
 import { JsonLogger } from './json-logger';
 import { ProblemFilter } from './problem.filter';
 import { requestLog } from './request-log.middleware';
@@ -12,5 +13,14 @@ export function configureApp(app: NestExpressApplication): void {
   // registered before init, so it also covers requests that fail in the body parser
   app.use(requestLog(logger));
   app.useGlobalFilters(new ProblemFilter(logger));
+  const config = app.get<AppConfig>(APP_CONFIG);
+  if (config.role === 'api') {
+    app.enableCors({
+      origin: [config.clientOrigin],
+      methods: ['GET', 'POST', 'PATCH'],
+      allowedHeaders: ['Content-Type', 'X-User-Id', 'X-Request-ID'],
+      exposedHeaders: ['Location', 'X-Request-ID'],
+    });
+  }
   app.enableShutdownHooks();
 }
