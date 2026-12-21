@@ -91,3 +91,26 @@ flowchart TD
 
 Критична секція — одна транзакція: блокування ночей у порядку дат, умовне зменшення залишку,
 рядок `channel_booking` і стан `done`. Повільний виклик виконується до неї.
+
+## Повтор бронювання після втраченої відповіді
+
+<!-- diagram: idempotent-repeat -->
+```mermaid
+sequenceDiagram
+  participant C as Клієнт
+  participant N as nginx
+  participant A as app-a
+  participant B as app-b
+  participant P as PostgreSQL
+  C->>N: POST /v1/bookings, ключ K
+  N->>A: запит
+  A->>P: одна транзакція: ночі, booking, ключ K і відповідь
+  P-->>A: зафіксовано
+  Note over A: after_commit_before_response
+  N-->>C: 503, Retry-After
+  C->>N: повтор із ключем K
+  N->>B: запит
+  B->>P: пошук ключа K
+  P-->>B: збережена відповідь
+  B-->>C: 201, те саме бронювання
+```

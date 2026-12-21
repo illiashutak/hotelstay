@@ -77,6 +77,51 @@ stateDiagram-v2
 Схема, компоненти й транзакція бронювання — [docs/architecture.md](docs/architecture.md).
 Рішення — [ADR 0001: один залишок номероночей для двох каналів](docs/adr/0001-room-night-two-channels.md).
 
+## Надійність бронювання (Web)
+
+**Інваріант за одночасних запитів.** `inventory` блокує рядки ночей `SELECT … FOR UPDATE` у
+порядку дат і зменшує залишок умовним `UPDATE … WHERE available > 0`; змінених рядків має бути
+рівно стільки, скільки ночей, інакше транзакція відкочується. Обрано блокування рядків:
+конфліктні запити чекають, а не відкочуються, тому не потрібен цикл повторів, як за рівня
+`SERIALIZABLE`; однаковий порядок блокування не дає взаємних блокувань. Локальний м'ютекс не
+підійшов би, бо екземплярів два.
+
+**Idempotency-Key.** `POST /v1/bookings` вимагає заголовок (8–128 символів), без нього — 400.
+В одній транзакції з бронюванням зберігаються користувач, операція, ключ, відбиток параметрів
+(SHA-256), стан, код і тіло відповіді та строк (`idempotency_key`, типово 24 год).
+
+| Повтор із тим самим ключем | Відповідь |
+|---|---|
+| те саме тіло (порядок полів не важить) | перша відповідь, зокрема й відмова 404, 409 чи 422 |
+| інше тіло | 422 |
+| перший запит ще обробляється | 409 з `Retry-After` |
+| ключ прострочений | операція виконується знову |
+
+«Ще обробляється» визначає `pg_try_advisory_xact_lock` ключа: другий запит не чекає. Помилка 500
+відкочує все разом із ключем. Прострочені ключі прибираються порціями по 1000
+(`IDEMPOTENCY_CLEANUP_SECONDS`, `FOR UPDATE SKIP LOCKED`).
+
+**Керована відмова.** `FAULTS=on` увімкнено на `app-a` і `app-b`; файл
+`/faults/after_commit_before_response` спиняє процес після фіксації бронювання, до відповіді
+(журнал: `fault.hit`). Docker перезапускає процес, прапорець уже забраний.
+
+```bash
+docker compose exec app-a touch /faults/after_commit_before_response
+```
+
+```bash
+docker compose exec app-a rm -f /faults/after_commit_before_response
+```
+
+**Повтори в клієнті** (`frontend/lib/retry.ts`): той самий ключ, до 5 спроб і 30 с разом, пауза
+випадкова від 0 до 0,5 · 2ⁿ с (не більше 8 с) і не менша за `Retry-After`; спроба триває не
+довше 10 с. Повторюються: немає відповіді, 500, 502, 503, 504, 429 і 409 з `Retry-After`. Коли
+спроби вичерпано, клієнт показує «Результат невідомий», а наступне натискання з тими самими
+даними повторює той самий ключ.
+
+Досліди — `node experiments/web-lab2/run.mjs` ([умови](experiments/web-lab2/README.md),
+[результати](results/web-lab2/summary.json)).
+
 ## Черга партнерських каналів (DPC)
 
 Маршрути `compute` описано в [contracts/dpc.openapi.yaml](contracts/dpc.openapi.yaml);
@@ -207,6 +252,10 @@ docker compose down
 | Web О1.6. Система, живучість і журнал | `compose.yaml`, `backend/src/platform/` | `make verify` |
 | Web О1.7. Клієнт | `frontend/` | `cd frontend && npm test`; вручну на http://localhost:8081 |
 
+| Web О2.1. Інваріант за одночасних запитів | `backend/src/inventory/` | дослід Web ЛР2, `results/web-lab2/` |
+| Web О2.2. Ідемпотентність | `backend/src/bookings/idempotency.ts` | `make integration-test` |
+| Web О2.3. Втрачена відповідь | `backend/src/platform/faults.ts` | дослід Web ЛР2 |
+| Web О2.4. Повтори в клієнті | `frontend/lib/retry.ts` | `make client`, дослід Web ЛР2 |
 | DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
 | DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
 | DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |

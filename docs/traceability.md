@@ -16,3 +16,7 @@
 | DPC | О1.3 | `backend/src/channels/channel-queue.ts` | `make integration-test` | рівно `WORKERS` обробників; приймання не чекає на повільний виклик |
 | DPC | О1.4 | `channel-store.ts`, `reserve-unsafe.ts` | `node experiments/dpc-lab1/run.mjs` | unsafe: 8 бронювань на 5 номерів, `invariant_ok=false`; locked: 5, `true` |
 | DPC | О1.5 | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід і `make integration-test` | позначки впорядковані; `/metrics` має чергу, обробку й відмови |
+| Web | О2.1 | `backend/src/inventory/inventory.ts` | `node experiments/web-lab2/run.mjs` | 20 раундів по 30 перетинних бронювань на останній номер: 0 перепроданих ночей, 0 часткових |
+| Web | О2.2 | `backend/src/bookings/idempotency.ts`, `idempotency-cleanup.ts`, `migrations/004_idempotency.sql` | `make integration-test` | 400 без ключа, повтор — та сама відповідь, інше тіло — 422, в обробленні — 409, прибирання порціями |
+| Web | О2.3 | `backend/src/platform/faults.ts` | `node experiments/web-lab2/run.mjs` | `app-a` впав після фіксації; повтор через `app-b` — 201, бронювання одне |
+| Web | О2.4 | `frontend/lib/retry.ts`, `frontend/lib/api.ts` | `make client`, `node experiments/web-lab2/run.mjs` | один ключ; 503, пауза 1 с за `Retry-After`, 201; тести меж і «результат невідомий» |
