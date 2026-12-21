@@ -16,7 +16,6 @@ run() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work "$@"
 
 surname=$(sed -n '/^students:/{n;s/^ *- *\([^ ]*\).*/\1/p;}' reports/meta.yaml)
 [ -n "$surname" ] || { echo "no students in reports/meta.yaml" >&2; exit 1; }
-commit=$(git rev-parse --short HEAD)
 
 # Every mermaid block of the documentation that follows "<!-- diagram: name -->".
 rm -rf "$BUILD/diagrams"
@@ -46,7 +45,10 @@ for lab in $labs; do
   [ -f "$content" ] || { echo "no $content" >&2; exit 1; }
   out="reports/out/$surname/$course/ЛР${number}_$surname.pdf"
   mkdir -p "$(dirname "$out")"
-  run "$TYPST_IMAGE" "$content" --from markdown --to typst \
+  # the commit that last changed the text: the numbers in it describe that state of the project
+  commit=$(git log -1 --format=%h -- "$content")
+  [ -n "$commit" ] || commit=$(git rev-parse --short HEAD)
+  run "$TYPST_IMAGE" "$content" --from markdown+raw_attribute --to typst \
     --metadata-file reports/meta.yaml --variable commit="$commit" --variable report-id="$lab" \
     --template reports/template.typ --output "$BUILD/$lab.typ"
   run --entrypoint typst "$TYPST_IMAGE" compile --root . --ignore-system-fonts \

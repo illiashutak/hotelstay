@@ -79,6 +79,7 @@ $endif$
 #show link: set text(fill: rgb("#1a4f8b"))
 
 #let horizontalrule = line(length: 100%)
+#import "/reports/charts.typ": chart
 
 $body$
 
