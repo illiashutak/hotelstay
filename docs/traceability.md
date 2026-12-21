@@ -24,3 +24,7 @@
 | Web | О3.2 | `bookings.service.ts`, `current-user.ts`, `catalog/closing.service.ts` | `make integration-test` | чужий і відсутній об'єкт — однаковий 404; зайві поля — 422; гість на функції персоналу — 403 |
 | Web | О3.3 | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, `node tools/evil-origin/serve.mjs` | дозволене лише походження клієнта; у браузері `fetch` зі стороннього сайту заблоковано, форма — 401, бронювань не додалося |
 | Web | О3.4 | `frontend/app/` | ручна перевірка в браузері на :8081 | вхід і вихід; чуже бронювання — 404, функція персоналу гостем — 403, персоналом — 200 |
+| DPC | О2.1 | `backend/src/forecast/`, `backend/test/integration/forecast.spec.ts` | `make integration-test`, `node experiments/dpc-lab2/run.mjs` | 1, 2 і 4 потоки збігаються з еталоном: відносна похибка до 1·10⁻¹³ (n = 2·10⁷) |
+| DPC | О2.2 | `integrate.worker.js`, `results/dpc-lab2/accuracy.csv` | `node experiments/dpc-lab2/run.mjs` | порядок 2 (середні, трапеції) і 4 (Сімпсон); похибки в межах оцінок |
+| DPC | О2.3 | `integrate.ts`, `experiments/dpc-lab2/` | `node experiments/dpc-lab2/run.mjs` | S₄ = 2,64 (block) і 3,19 (cyclic) за медіаною 5 прогонів |
+| DPC | О2.4 | `integrate.worker.js`, `results/dpc-lab2/shared-sum.csv` | `node experiments/dpc-lab2/run.mjs` | без синхронізації губиться 58–62 % суми; `lock` і `local` — похибка до 4·10⁻¹⁴ |

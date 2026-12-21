@@ -12,7 +12,12 @@ web:
 dpc:
   openapi: contracts/dpc.openapi.yaml
   base: http://localhost:8000
-  items: [О1.5]
+  items: [О1.5, О2.2]
   services: { api: compute }
   resource: { path: /v1/room-night/rt-standard, ok_field: invariant_ok }
   metrics: [queue_length, in_flight, rejected]
+  # lab 2: relative tolerance, n for speed-up, modes of the shared sum
+  compute:
+    tolerance: 1.0e-6
+    bench_n: 100000000
+    modes: { param: mode, values: [none, lock, local] }

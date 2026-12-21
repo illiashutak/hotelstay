@@ -197,11 +197,51 @@ curl -s http://localhost:8000/v1/channel-bookings/demo-1 -H 'Authorization: Bear
 20 с): прийнято 198 запитів, 22 409 відмов 429, p95 `/health` 5,1 мс; без синхронізації 8
 бронювань на 5 номерів, із блокуванням — 5.
 
+## Прогноз номероночей (DPC)
+
+`POST /v1/compute` рахує номероночі за проміжок днів — інтеграл
+`n(d) = N (0,6 + 0,3 cos 2π(d−196)/365)`, де `N` — кількість номерів (типово 506, готель
+«Дніпро» з демонстраційних даних). Відповідь 202 з `Location`, результат —
+`GET /v1/compute/{id}`: значення, еталон через первісну, похибка, час і кількість потоків.
+
+```bash
+curl -i -X POST http://localhost:8000/v1/compute -H 'Authorization: Bearer dev-token' -H 'Content-Type: application/json' -d '{"a":0,"b":365,"n":20000000,"workers":4}'
+```
+
+<!-- diagram: parallel-integral -->
+```mermaid
+flowchart TB
+  post["POST /v1/compute: a, b, n, workers"] --> split["Головний потік<br/>перевірка, поділ n частин<br/>послідовно"]
+  split --> spawn["Запуск потоків<br/>і передавання часток<br/>послідовно"]
+  spawn --> w1["Потік 1: локальна сума"]
+  spawn --> w2["Потік 2: локальна сума"]
+  spawn --> wk["Потік k: локальна сума"]
+  w1 --> reduce["Головний потік<br/>сума k чисел, еталон<br/>послідовно"]
+  w2 --> reduce
+  wk --> reduce
+  reduce --> state["GET /v1/compute/{id}"]
+```
+
+- Паралельність — `worker_threads`; цикл подій головного потоку під час обчислення вільний.
+  Код потоку — `backend/src/forecast/integrate.worker.js` (CommonJS, щоб той самий файл
+  запускався і в Jest, і в образі).
+- `method`: `midpoint` (типово), `trapezoid`, `simpson`; `order`: порядок додавання частин;
+  `split`: суцільні відрізки (`block`, типово) або частини по черзі (`cyclic`).
+- `mode`: `local` (типово) — локальні суми; `lock` — спільна сума в `SharedArrayBuffer` під
+  м'ютексом на `Atomics`; `none` — та сама сума без синхронізації, лише для досліду О2.4.
+- `function: exp` — тестова функція для порядку збіжності: функцію картки за повний рік квадратури
+  інтегрують точно.
+- Розрахунки виконуються по одному; стани живуть у пам'яті процесу (останні 100).
+
+Досліди — `node experiments/dpc-lab2/run.mjs` ([умови й гіпотеза](experiments/dpc-lab2/README.md),
+[результати](results/dpc-lab2/summary.json)). На Apple M4 (n = 2·10⁸, 4 потоки): прискорення 2,64
+із суцільними відрізками та 3,19 із частинами по черзі.
+
 ## 4. Структура репозиторію
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`, `src/forecast`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
 | `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
@@ -292,20 +332,23 @@ docker compose down
 | Web О1.5. Список із курсором | `backend/src/bookings/` | `make integration-test` |
 | Web О1.6. Система, живучість і журнал | `compose.yaml`, `backend/src/platform/` | `make verify` |
 | Web О1.7. Клієнт | `frontend/` | `cd frontend && npm test`; вручну на http://localhost:8081 |
-
-| Web О3.1. Вхід | `backend/src/accounts/` | `make integration-test` |
-| Web О3.2. Доступ і функція персоналу | `bookings.service.ts`, `catalog/closing.service.ts` | `make integration-test` |
-| Web О3.3. Захист браузерних запитів | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, сторонній сайт |
-| Web О3.4. Вхід і доступ у клієнті | `frontend/app/` | клієнт на :8081 |
 | Web О2.1. Інваріант за одночасних запитів | `backend/src/inventory/` | дослід Web ЛР2, `results/web-lab2/` |
 | Web О2.2. Ідемпотентність | `backend/src/bookings/idempotency.ts` | `make integration-test` |
 | Web О2.3. Втрачена відповідь | `backend/src/platform/faults.ts` | дослід Web ЛР2 |
 | Web О2.4. Повтори в клієнті | `frontend/lib/retry.ts` | `make client`, дослід Web ЛР2 |
+| Web О3.1. Вхід | `backend/src/accounts/` | `make integration-test` |
+| Web О3.2. Доступ і функція персоналу | `bookings.service.ts`, `catalog/closing.service.ts` | `make integration-test` |
+| Web О3.3. Захист браузерних запитів | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, сторонній сайт |
+| Web О3.4. Вхід і доступ у клієнті | `frontend/app/` | клієнт на :8081 |
 | DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
 | DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
 | DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |
 | DPC О1.4. Захист ресурсу | `channel-store.ts`, `reserve-unsafe.ts` | дослід ЛР1 |
 | DPC О1.5. Час і метрики | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід ЛР1, `GET /metrics` |
+| DPC О2.1. Паралельний інтеграл | `backend/src/forecast/` | `make integration-test`, дослід ЛР2 |
+| DPC О2.2. Точність | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/accuracy.csv` |
+| DPC О2.3. Прискорення | `backend/src/forecast/` | дослід ЛР2, `results/dpc-lab2/speedup.csv` |
+| DPC О2.4. Спільна сума | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/shared-sum.csv` |
 
 ## 7. Відмінності від каркасів
 
