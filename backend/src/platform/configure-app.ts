@@ -19,8 +19,8 @@ export function configureApp(app: NestExpressApplication): void {
     app.enableCors({
       origin: [config.clientOrigin],
       methods: ['GET', 'POST', 'PATCH'],
-      allowedHeaders: ['Content-Type', 'X-User-Id', 'X-Request-ID'],
-      exposedHeaders: ['Location', 'X-Request-ID'],
+      allowedHeaders: ['Content-Type', 'X-User-Id', 'X-Request-ID', 'Idempotency-Key'],
+      exposedHeaders: ['Location', 'X-Request-ID', 'Retry-After'],
     });
   }
   app.enableShutdownHooks();

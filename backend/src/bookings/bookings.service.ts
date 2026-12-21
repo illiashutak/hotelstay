@@ -1,13 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import type { User } from '../accounts/current-user';
 import { InventoryError, releaseStays, reserveNights } from '../inventory/inventory';
 import { APP_CONFIG, type AppConfig } from '../platform/config';
 import { Database, type Queryable } from '../platform/database';
+import { Faults } from '../platform/faults';
+import { JsonLogger } from '../platform/json-logger';
 import { problem } from '../platform/problem';
 import { type Booking, BOOKING_COLUMNS, type BookingRow, toBooking } from './booking';
 import type { CreateBooking } from './booking-input';
 import { decodeCursor, encodeCursor, UUID } from './cursor';
 import { expireHolds } from './expire-holds';
+import { fingerprint, runIdempotent } from './idempotency';
 
 export interface BookingPage {
   items: Booking[];
@@ -19,45 +23,77 @@ export class BookingsService {
   constructor(
     private readonly database: Database,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly faults: Faults,
+    private readonly logger: JsonLogger,
   ) {}
 
-  /** Books every night or none; resolves only after the transaction is committed. */
-  async create(user: User, input: CreateBooking): Promise<Booking> {
-    const [roomType] = await this.database.query<{ currency: string; today: string }>(
+  /**
+   * Books every night or none; resolves only after the transaction is committed. A repeat with
+   * the same key returns the first outcome without touching the nights again.
+   */
+  async create(user: User, input: CreateBooking, key: string): Promise<Booking> {
+    await expireHolds(this.database, input.roomTypeId);
+    const result = await runIdempotent(
+      this.database,
+      {
+        userId: user.id,
+        operation: 'createBooking',
+        key,
+        fingerprint: fingerprint([
+          input.roomTypeId,
+          input.checkIn,
+          input.nights,
+          input.guestName ?? null,
+        ]),
+        ttlSeconds: this.config.idempotencyTtlSeconds,
+      },
+      async (client) => ({ status: 201, body: await this.book(client, user, input) }),
+    );
+    if (result.status !== 201) {
+      throw problem(result.status, (result.body as { detail: string }).detail);
+    }
+    if (result.replayed) {
+      this.logger.info('idempotent replay', { operation: 'createBooking' });
+    } else {
+      this.faults.hit('after_commit_before_response');
+    }
+    return result.body as Booking;
+  }
+
+  private async book(client: PoolClient, user: User, input: CreateBooking): Promise<Booking> {
+    const found = await client.query<{ currency: string; today: string }>(
       `SELECT h.currency, (now() AT TIME ZONE h.tz)::date AS today
          FROM room_type t JOIN hotel h ON h.id = t.hotel_id WHERE t.id = $1`,
       [input.roomTypeId],
     );
+    const [roomType] = found.rows;
     if (!roomType) {
       throw problem(404, 'no such room type');
     }
     if (input.checkIn < roomType.today) {
       throw problem(422, `check_in is in the past: the hotel is already at ${roomType.today}`);
     }
-    await expireHolds(this.database, input.roomTypeId);
     try {
-      return await this.database.transaction(async (client) => {
-        const price = await reserveNights(client, input.roomTypeId, input);
-        const { rows } = await client.query<{ id: string }>(
-          `INSERT INTO booking (user_id, room_type_id, check_in, nights, guest_name, total_minor,
-                                prepayment_minor, currency, status, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(secs => $9))
-           RETURNING id`,
-          [
-            user.id,
-            input.roomTypeId,
-            input.checkIn,
-            input.nights,
-            input.guestName ?? user.name,
-            price.totalMinor,
-            price.firstNightMinor,
-            roomType.currency,
-            this.config.holdTtlSeconds,
-          ],
-        );
-        const [id] = rows.map((row) => row.id);
-        return toBooking(await this.row(client, user, id as string));
-      });
+      const price = await reserveNights(client, input.roomTypeId, input);
+      const { rows } = await client.query<{ id: string }>(
+        `INSERT INTO booking (user_id, room_type_id, check_in, nights, guest_name, total_minor,
+                              prepayment_minor, currency, status, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(secs => $9))
+         RETURNING id`,
+        [
+          user.id,
+          input.roomTypeId,
+          input.checkIn,
+          input.nights,
+          input.guestName ?? user.name,
+          price.totalMinor,
+          price.firstNightMinor,
+          roomType.currency,
+          this.config.holdTtlSeconds,
+        ],
+      );
+      const [id] = rows.map((row) => row.id);
+      return toBooking(await this.row(client, user, id as string));
     } catch (error) {
       if (error instanceof InventoryError) {
         throw error.reason === 'sold_out'

@@ -135,7 +135,11 @@ paths:
       description: |
         В одній транзакції перевіряє залишок кожної ночі, зменшує його на один і створює
         бронювання у стані `held`, яке чекає передоплати до `expires_at`.
+        Повтор із тим самим `Idempotency-Key` і тілом повертає першу відповідь; з іншим тілом —
+        422; поки перший запит обробляється — 409 з `Retry-After`.
       x-course: main
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -164,7 +168,15 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Немає вільного номера, або запит із цим ключем ще обробляється
+          headers:
+            Retry-After:
+              description: Лише коли запит із цим ключем ще обробляється
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '422': { $ref: '#/components/responses/Unprocessable' }
   /v1/bookings/{id}:
     parameters:
@@ -213,13 +225,19 @@ components:
       in: path
       required: true
       schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Ключ операції, однаковий у всіх спробах одного наміру
+      schema: { type: string, minLength: 8, maxLength: 128 }
   headers:
     RequestId:
       description: Ідентифікатор запиту для журналу
       schema: { type: string }
   responses:
     BadRequest:
-      description: Пошкоджений JSON або курсор
+      description: Пошкоджений JSON або курсор, чи немає Idempotency-Key
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

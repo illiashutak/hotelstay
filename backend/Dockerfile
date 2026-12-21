@@ -13,6 +13,8 @@ ENV NODE_ENV=production
 COPY package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# flags of controlled failures; a shared volume is mounted here
+RUN mkdir /faults && chown node:node /faults
 USER node
 EXPOSE 8000
 CMD ["node", "dist/main.js"]

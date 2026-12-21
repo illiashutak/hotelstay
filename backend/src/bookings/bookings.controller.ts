@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   Post,
@@ -15,6 +16,7 @@ import { problem } from '../platform/problem';
 import type { Booking } from './booking';
 import { parseCreateBooking } from './booking-input';
 import { type BookingPage, BookingsService } from './bookings.service';
+import { requireKey } from './idempotency';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -27,10 +29,12 @@ export class BookingsController {
   @Post()
   async create(
     @CurrentUser() user: User,
+    @Headers('idempotency-key') key: unknown,
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ): Promise<Booking> {
-    const booking = await this.bookings.create(user, parseCreateBooking(body));
+    const idempotencyKey = requireKey(key);
+    const booking = await this.bookings.create(user, parseCreateBooking(body), idempotencyKey);
     response.setHeader('Location', `/v1/bookings/${booking.id}`);
     return booking;
   }

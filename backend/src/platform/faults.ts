@@ -1,0 +1,31 @@
+import { unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { Inject, Injectable } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from './config';
+import { JsonLogger } from './json-logger';
+
+/**
+ * Controlled failures of the course: with FAULTS=on and the file /faults/<place> present the
+ * process takes the file and dies at once, without graceful shutdown. Removing the file is one
+ * atomic action, so one flag stops one process.
+ */
+@Injectable()
+export class Faults {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly logger: JsonLogger,
+  ) {}
+
+  hit(place: 'after_commit_before_response'): void {
+    if (!this.config.faults) {
+      return;
+    }
+    try {
+      unlinkSync(join(this.config.faultDir, place));
+    } catch {
+      return; // not armed, or another process took it first
+    }
+    this.logger.info('fault.hit', { place });
+    process.exit(1);
+  }
+}

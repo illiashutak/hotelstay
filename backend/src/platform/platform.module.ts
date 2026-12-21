@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { Faults } from './faults';
 import { APP_CONFIG, type AppConfig } from './config';
 import { HealthController } from './health.controller';
 import { JsonLogger } from './json-logger';
@@ -15,8 +16,9 @@ export class PlatformModule {
         { provide: APP_CONFIG, useValue: config },
         { provide: JsonLogger, useValue: new JsonLogger(config.instance) },
         { provide: Metrics, useValue: new Metrics() },
+        Faults,
       ],
-      exports: [APP_CONFIG, JsonLogger, Metrics],
+      exports: [APP_CONFIG, JsonLogger, Metrics, Faults],
     };
   }
 }

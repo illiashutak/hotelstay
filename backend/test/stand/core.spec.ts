@@ -63,12 +63,18 @@ describe('booking through nginx', () => {
   const headers = { 'X-User-Id': 'u-guest1', 'Content-Type': 'application/json' };
 
   it('books, reads and cancels on the stand with its demo data', async () => {
-    const created = await fetch(`${NGINX}/v1/bookings`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ room_type_id: 'rt-standard', check_in: '2027-06-01', nights: 2 }),
-    });
+    const post = (base: string) =>
+      fetch(`${base}/v1/bookings`, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': key },
+        body: JSON.stringify({ room_type_id: 'rt-standard', check_in: '2027-06-01', nights: 2 }),
+      });
+    const key = randomUUID();
+    const created = await post(NGINX);
     expect(created.status).toBe(201);
+    // the other replica answers the repeat with the stored result
+    const repeated = await post(INSTANCES['app-b']);
+    expect(repeated.headers.get('location')).toBe(created.headers.get('location'));
     const url = `${NGINX}${created.headers.get('location')}`;
 
     const read = await fetch(url, { headers });

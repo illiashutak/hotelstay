@@ -10,6 +10,12 @@ export interface AppConfig {
   databaseUrl: string;
   /** How long an unpaid booking keeps its rooms. */
   holdTtlSeconds: number;
+  /** How long the result of an Idempotency-Key is kept. */
+  idempotencyTtlSeconds: number;
+  idempotencyCleanupSeconds: number;
+  /** Controlled failures are possible only with FAULTS=on. */
+  faults: boolean;
+  faultDir: string;
   /** The only foreign origin whose pages may call the Web API from a browser. */
   clientOrigin: string;
   /** Bearer token of the /v1 routes of compute. */
@@ -65,6 +71,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     instance: env['INSTANCE'] || role,
     databaseUrl,
     holdTtlSeconds: integer('HOLD_TTL_SECONDS', 1800, 1),
+    idempotencyTtlSeconds: integer('IDEMPOTENCY_TTL_SECONDS', 86_400, 1),
+    idempotencyCleanupSeconds: integer('IDEMPOTENCY_CLEANUP_SECONDS', 60, 1),
+    faults: env['FAULTS'] === 'on',
+    faultDir: env['FAULT_DIR'] || '/faults',
     clientOrigin: env['CLIENT_ORIGIN'] || 'http://localhost:8081',
     apiToken,
     queueCapacity: integer('QUEUE_CAPACITY', 50, 1),

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { startApi, type TestApi } from './api';
 import { type Contract, loadContract } from './contract';
@@ -36,6 +37,7 @@ describe('bookings on PostgreSQL', () => {
     request(api.server())
       .post('/v1/bookings')
       .set('X-User-Id', user)
+      .set('Idempotency-Key', randomUUID())
       .set('Content-Type', 'application/json')
       .send(body);
   const read = (path: string, user = GUEST) =>
