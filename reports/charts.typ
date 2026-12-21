@@ -25,6 +25,11 @@
       place(dx: 0pt, dy: level(value) - 0.4em,
         box(width: left - 5pt, align(right, str(calc.round(value, digits: 2)))))
     }
+    // under the data: points that sit on the limit stay visible
+    if limit != none {
+      place(dx: left, dy: level(limit),
+        line(length: width, stroke: (paint: rgb("#c0392b"), thickness: 1pt, dash: "dashed")))
+    }
     if x == none {
       let step = width / ys.len()
       for (i, value) in ys.enumerate() {
@@ -38,10 +43,6 @@
         place(dx: left + width * xs.at(i) / last - 1.3pt, dy: level(value) - 1.3pt,
           circle(radius: 1.3pt, fill: rgb("#2a6f97"), stroke: none))
       }
-    }
-    if limit != none {
-      place(dx: left, dy: level(limit),
-        line(length: width, stroke: (paint: rgb("#c0392b"), thickness: 1pt, dash: "dashed")))
     }
     place(dx: left, dy: head + height + 4pt, str(if x == none { 1 } else { 0 }))
     place(dx: left, dy: head + height + 4pt, box(width: width, align(right,
