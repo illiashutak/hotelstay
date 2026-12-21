@@ -1,0 +1,25 @@
+thread 0: 1167 ms
+   1142 ms  (idle) :0
+     12 ms  (program) :0
+      1 ms  wrapSafe loader:1819
+      1 ms  compileForInternalLoader realm:383
+thread 1: 1114 ms
+    582 ms  f integrate.worker.js:28
+    290 ms  forParts integrate.worker.js:69
+     55 ms  (anon) integrate.worker.js:101
+     47 ms  (program) :0
+thread 2: 1001 ms
+    451 ms  f integrate.worker.js:28
+    287 ms  forParts integrate.worker.js:69
+     86 ms  (anon) integrate.worker.js:101
+     52 ms  (program) :0
+thread 3: 932 ms
+    359 ms  forParts integrate.worker.js:69
+    286 ms  f integrate.worker.js:28
+     88 ms  (anon) integrate.worker.js:101
+     55 ms  (program) :0
+thread 4: 1125 ms
+    587 ms  f integrate.worker.js:28
+    308 ms  forParts integrate.worker.js:69
+     57 ms  (anon) integrate.worker.js:101
+     44 ms  (program) :0
