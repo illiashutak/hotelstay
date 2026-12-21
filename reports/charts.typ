@@ -6,10 +6,10 @@
   let xs = if x == none { range(rows.len()).map(i => i + 1.0) } else {
     rows.map(row => float(row.at(x)))
   }
-  // the top of the axis: 1, 2 or 5 times a power of ten
+  // the top of the axis: 1, 2, 2.5 or 5 times a power of ten
   let highest = calc.max(..ys, if limit == none { 0.0 } else { float(limit) })
   let unit = calc.pow(10.0, calc.floor(calc.log(highest)))
-  let top = (1, 2, 5, 10).map(k => k * unit).find(value => value >= highest)
+  let top = (1, 2, 2.5, 5, 10).map(k => k * unit).find(value => value >= highest)
   let left = 1.6cm
   let head = 0.7cm
   let width = size.width - left
