@@ -1,0 +1,98 @@
+{
+  "environment": {
+    "cpu": "Apple M4",
+    "node": "v24.22.1",
+    "docker": "29.8.2"
+  },
+  "slowdown": [
+    {
+      "in_flight_limit": 8,
+      "requests": 70,
+      "accepted": 58,
+      "refused_429": 12,
+      "max_queue_length": 50,
+      "max_in_flight": 8,
+      "max_broker_lag": 8,
+      "seconds": 16.3,
+      "per_second": 3.6
+    },
+    {
+      "in_flight_limit": 1000,
+      "requests": 70,
+      "accepted": 67,
+      "refused_429": 3,
+      "max_queue_length": 49,
+      "max_in_flight": 67,
+      "max_broker_lag": 67,
+      "seconds": 18.4,
+      "per_second": 3.6
+    }
+  ],
+  "fault_after_effect": [
+    {
+      "round": 1,
+      "executions": 2,
+      "effects": "applied then replayed",
+      "deliveries": 2,
+      "redelivered_after_s": 8,
+      "other_node": false,
+      "bookings": 1,
+      "state": "done",
+      "invariant_ok": true
+    },
+    {
+      "round": 2,
+      "executions": 2,
+      "effects": "applied then replayed",
+      "deliveries": 2,
+      "redelivered_after_s": 8,
+      "other_node": false,
+      "bookings": 1,
+      "state": "done",
+      "invariant_ok": true
+    },
+    {
+      "round": 3,
+      "executions": 2,
+      "effects": "applied then replayed",
+      "deliveries": 2,
+      "redelivered_after_s": 8,
+      "other_node": false,
+      "bookings": 1,
+      "state": "done",
+      "invariant_ok": true
+    },
+    {
+      "round": 4,
+      "executions": 2,
+      "effects": "applied then replayed",
+      "deliveries": 2,
+      "redelivered_after_s": 8,
+      "other_node": false,
+      "bookings": 1,
+      "state": "done",
+      "invariant_ok": true
+    },
+    {
+      "round": 5,
+      "executions": 2,
+      "effects": "applied then replayed",
+      "deliveries": 2,
+      "redelivered_after_s": 8,
+      "other_node": false,
+      "bookings": 1,
+      "state": "done",
+      "invariant_ok": true
+    }
+  ],
+  "killed_executor": {
+    "requests": 8,
+    "started_on_killed_node": 4,
+    "unfinished_on_killed_node": 4,
+    "of_them_done_by_the_other": 4,
+    "all_done_after_kill_s": 13.8,
+    "done": 8,
+    "bookings": 8,
+    "invariant_ok": true
+  }
+}

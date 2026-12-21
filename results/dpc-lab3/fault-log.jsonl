@@ -1,0 +1,6 @@
+{"time":"2026-12-21T23:36:39.910Z","level":"info","instance":"executor-6bb225ee608a","message":"task.started","request_id":"lab-22205e45-0a98-43cd-8738-5d7ba281925f","partition":0,"offset":"49"}
+{"time":"2026-12-21T23:36:40.814Z","level":"info","instance":"compute","message":"effect.applied","request_id":"lab-22205e45-0a98-43cd-8738-5d7ba281925f","decision":"done","reason":null,"booking_id":"3b6239db-2b05-42ee-9c07-6287e2b9f15c","deliveries":1}
+{"time":"2026-12-21T23:36:40.821Z","level":"info","instance":"executor-6bb225ee608a","message":"fault.hit","place":"after_effect_before_ack"}
+{"time":"2026-12-21T23:36:48.801Z","level":"info","instance":"executor-6bb225ee608a","message":"task.started","request_id":"lab-22205e45-0a98-43cd-8738-5d7ba281925f","partition":0,"offset":"49"}
+{"time":"2026-12-21T23:36:49.248Z","level":"info","instance":"compute","message":"effect.replayed","request_id":"lab-22205e45-0a98-43cd-8738-5d7ba281925f","decision":"done","reason":null,"booking_id":"3b6239db-2b05-42ee-9c07-6287e2b9f15c","deliveries":2}
+{"time":"2026-12-21T23:36:49.257Z","level":"info","instance":"executor-6bb225ee608a","message":"task.done","request_id":"lab-22205e45-0a98-43cd-8738-5d7ba281925f","decision":"done","deliveries":2}

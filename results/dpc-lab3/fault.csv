@@ -1,0 +1,6 @@
+round,executions,effects,deliveries,redelivered_after_s,other_node,bookings,state,invariant_ok
+1,2,applied then replayed,2,8,false,1,done,true
+2,2,applied then replayed,2,8,false,1,done,true
+3,2,applied then replayed,2,8,false,1,done,true
+4,2,applied then replayed,2,8,false,1,done,true
+5,2,applied then replayed,2,8,false,1,done,true
