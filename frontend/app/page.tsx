@@ -9,17 +9,21 @@ import {
   type Night,
   type Problem,
   ResultUnknownError,
+  type User,
 } from '../lib/api';
 import { addDays, money } from '../lib/format';
+import { AccessCheck } from './access-check';
+import { LoginForm } from './login-form';
 import { ProblemView } from './problem-view';
 
 const API_URL = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:8080';
 
-/** Users of the demo data; login replaces this choice in lab 3. */
-const USERS = [
-  { id: 'u-guest1', name: 'Олена Коваль' },
-  { id: 'u-guest2', name: 'Іван Петренко' },
-];
+/**
+ * The token is kept in sessionStorage: it survives a reload of this tab and dies with it. A
+ * script injected into the page could read it, which a HttpOnly cookie would prevent; in return
+ * the browser never sends the token by itself, so another site cannot act for the user.
+ */
+const TOKEN_KEY = 'hotelstay.token';
 
 const STATUS: Record<string, string> = {
   held: 'чекає передоплати',
@@ -35,8 +39,9 @@ function toProblem(error: unknown): Problem {
 }
 
 export default function Page() {
-  const [userId, setUserId] = useState('u-guest1');
-  const api = useMemo(() => createApi(API_URL, userId), [userId]);
+  const [token, setToken] = useState<string>();
+  const [user, setUser] = useState<User>();
+  const api = useMemo(() => createApi(API_URL, token), [token]);
 
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [roomTypeId, setRoomTypeId] = useState('');
@@ -59,27 +64,66 @@ export default function Page() {
     ),
   );
 
+  /** Forgets the session and everything that was read with it. */
+  const forget = useCallback(() => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    setToken(undefined);
+    setUser(undefined);
+    setBookings([]);
+    setCreated(undefined);
+    setAvailability([]);
+  }, []);
+
   /** Runs one action of the user; its failure is shown as Problem Details. */
-  const act = useCallback(async (work: () => Promise<void>) => {
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      await work();
-    } catch (error) {
-      setProblem(toProblem(error));
-    } finally {
-      setBusy(false);
-    }
+  const act = useCallback(
+    async (work: () => Promise<void>) => {
+      setBusy(true);
+      setProblem(undefined);
+      try {
+        await work();
+      } catch (error) {
+        const found = toProblem(error);
+        setProblem(found);
+        // the session has ended: ask to log in again
+        if (found.status === 401) {
+          forget();
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [forget],
+  );
+
+  useEffect(() => {
+    setToken(sessionStorage.getItem(TOKEN_KEY) ?? undefined);
   }, []);
 
   useEffect(() => {
+    if (!token) {
+      return;
+    }
     void act(async () => {
-      const [hotelList, mine] = await Promise.all([api.hotels(), api.bookings()]);
+      const [me, hotelList, mine] = await Promise.all([api.me(), api.hotels(), api.bookings()]);
+      setUser(me);
       setHotels(hotelList);
       setRoomTypeId((current) => current || (hotelList[0]?.room_types[0]?.id ?? ''));
       setBookings(mine);
     });
-  }, [api, act]);
+  }, [api, token, act]);
+
+  const logIn = (login: string, password: string) =>
+    void act(async () => {
+      const session = await api.login(login, password);
+      sessionStorage.setItem(TOKEN_KEY, session.access_token);
+      setToken(session.access_token);
+    });
+
+  const logOut = () =>
+    void act(async () => {
+      await api.logout();
+      forget();
+    });
 
   const loadAvailability = async () =>
     setAvailability(await api.availability(roomTypeId, checkIn, addDays(checkIn, nights)));
@@ -99,7 +143,7 @@ export default function Page() {
         nights,
         ...(guestName.trim() ? { guest_name: guestName.trim() } : {}),
       };
-      const intent = JSON.stringify([userId, request]);
+      const intent = JSON.stringify([user?.id, request]);
       const key = unknown.current?.intent === intent ? unknown.current.key : crypto.randomUUID();
       try {
         setCreated(await api.book(request, key));
@@ -117,155 +161,166 @@ export default function Page() {
   return (
     <main>
       <h1>HotelStay</h1>
-      <label>
-        Гість
-        <select
-          value={userId}
-          onChange={(event) => {
-            setCreated(undefined);
-            setUserId(event.target.value);
-          }}
-        >
-          {USERS.map((user) => (
-            <option key={user.id} value={user.id}>
-              {user.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!token && (
+        <>
+          <h2>Вхід</h2>
+          <LoginForm busy={busy} onLogin={logIn} />
+          {problem && <ProblemView problem={problem} />}
+        </>
+      )}
+      {token && (
+        <>
+          <p>
+            {user && (
+              <>
+                Ви увійшли як {user.name} ({user.role === 'staff' ? 'персонал' : 'гість'}).{' '}
+              </>
+            )}
+            <button type="button" disabled={busy} onClick={logOut}>
+              Вийти
+            </button>
+          </p>
 
-      <h2>Нове бронювання</h2>
-      <form onSubmit={book}>
-        <label>
-          Тип номера
-          <select
-            value={roomTypeId}
-            onChange={(event) => {
-              setAvailability([]);
-              setRoomTypeId(event.target.value);
-            }}
-          >
-            {hotels.map((hotel) => (
-              <optgroup key={hotel.id} label={hotel.name}>
-                {hotel.room_types.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.name}
-                  </option>
+          <h2>Нове бронювання</h2>
+          <form onSubmit={book}>
+            <label>
+              Тип номера
+              <select
+                value={roomTypeId}
+                onChange={(event) => {
+                  setAvailability([]);
+                  setRoomTypeId(event.target.value);
+                }}
+              >
+                {hotels.map((hotel) => (
+                  <optgroup key={hotel.id} label={hotel.name}>
+                    {hotel.room_types.map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <label>
-          Заїзд
-          <input
-            type="date"
-            required
-            value={checkIn}
-            onChange={(event) => setCheckIn(event.target.value)}
-          />
-        </label>
-        <label>
-          Ночей
-          <input
-            type="number"
-            min={1}
-            max={30}
-            required
-            value={nights}
-            onChange={(event) => setNights(Number(event.target.value))}
-          />
-        </label>
-        <label>
-          Ім’я гостя (необов’язково)
-          <input
-            value={guestName}
-            maxLength={200}
-            onChange={(event) => setGuestName(event.target.value)}
-          />
-        </label>
-        <button type="button" disabled={busy} onClick={() => void act(loadAvailability)}>
-          Показати залишок
-        </button>
-        <button type="submit" disabled={busy || !roomTypeId}>
-          Забронювати
-        </button>
-      </form>
+              </select>
+            </label>
+            <label>
+              Заїзд
+              <input
+                type="date"
+                required
+                value={checkIn}
+                onChange={(event) => setCheckIn(event.target.value)}
+              />
+            </label>
+            <label>
+              Ночей
+              <input
+                type="number"
+                min={1}
+                max={30}
+                required
+                value={nights}
+                onChange={(event) => setNights(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Ім’я гостя (необов’язково)
+              <input
+                value={guestName}
+                maxLength={200}
+                onChange={(event) => setGuestName(event.target.value)}
+              />
+            </label>
+            <button type="button" disabled={busy} onClick={() => void act(loadAvailability)}>
+              Показати залишок
+            </button>
+            <button type="submit" disabled={busy || !roomTypeId}>
+              Забронювати
+            </button>
+          </form>
 
-      {problem && <ProblemView problem={problem} />}
-      {created && (
-        <p className="done" role="status">
-          Заброньовано: {money(created.total_minor, created.currency)}, передоплата{' '}
-          {money(created.prepayment_minor, created.currency)}. Код бронювання: {created.id}.
-        </p>
-      )}
+          {problem && <ProblemView problem={problem} />}
+          {created && (
+            <p className="done" role="status">
+              Заброньовано: {money(created.total_minor, created.currency)}, передоплата{' '}
+              {money(created.prepayment_minor, created.currency)}. Код бронювання: {created.id}.
+            </p>
+          )}
 
-      {availability.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Ніч</th>
-              <th>Вільно номерів</th>
-              <th>Ціна</th>
-            </tr>
-          </thead>
-          <tbody>
-            {availability.map((night) => (
-              <tr key={night.night}>
-                <td>{night.night}</td>
-                <td>{night.closed ? 'закрито' : night.available}</td>
-                <td>{money(night.price_minor, currency)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+          {availability.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Ніч</th>
+                  <th>Вільно номерів</th>
+                  <th>Ціна</th>
+                </tr>
+              </thead>
+              <tbody>
+                {availability.map((night) => (
+                  <tr key={night.night}>
+                    <td>{night.night}</td>
+                    <td>{night.closed ? 'закрито' : night.available}</td>
+                    <td>{money(night.price_minor, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
 
-      <h2>Мої бронювання</h2>
-      {bookings.length === 0 ? (
-        <p>Бронювань ще немає.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Заїзд</th>
-              <th>Ночей</th>
-              <th>Тип номера</th>
-              <th>Гість</th>
-              <th>Сума</th>
-              <th>Стан</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((booking) => (
-              <tr key={booking.id}>
-                <td>{booking.check_in}</td>
-                <td>{booking.nights}</td>
-                <td>{roomTypeNames.get(booking.room_type_id) ?? booking.room_type_id}</td>
-                <td>{booking.guest_name}</td>
-                <td>{money(booking.total_minor, booking.currency)}</td>
-                <td>{STATUS[booking.status] ?? booking.status}</td>
-                <td>
-                  {(booking.status === 'held' || booking.status === 'confirmed') && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          await api.cancel(booking.id);
-                          await refresh();
-                        })
-                      }
-                    >
-                      Скасувати
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          <h2>Мої бронювання</h2>
+          {bookings.length === 0 ? (
+            <p>Бронювань ще немає.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Код</th>
+                  <th>Заїзд</th>
+                  <th>Ночей</th>
+                  <th>Тип номера</th>
+                  <th>Гість</th>
+                  <th>Сума</th>
+                  <th>Стан</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {bookings.map((booking) => (
+                  <tr key={booking.id}>
+                    <td>
+                      <code>{booking.id}</code>
+                    </td>
+                    <td>{booking.check_in}</td>
+                    <td>{booking.nights}</td>
+                    <td>{roomTypeNames.get(booking.room_type_id) ?? booking.room_type_id}</td>
+                    <td>{booking.guest_name}</td>
+                    <td>{money(booking.total_minor, booking.currency)}</td>
+                    <td>{STATUS[booking.status] ?? booking.status}</td>
+                    <td>
+                      {(booking.status === 'held' || booking.status === 'confirmed') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(async () => {
+                              await api.cancel(booking.id);
+                              await refresh();
+                            })
+                          }
+                        >
+                          Скасувати
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          <AccessCheck api={api} hotels={hotels} busy={busy} act={act} />
+        </>
       )}
     </main>
   );

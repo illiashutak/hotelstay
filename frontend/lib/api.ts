@@ -40,6 +40,22 @@ export interface Booking {
   expires_at: string | null;
 }
 
+export interface User {
+  id: string;
+  name: string;
+  role: 'user' | 'staff';
+}
+
+export interface Session {
+  access_token: string;
+  expires_at: string;
+}
+
+export interface Closing {
+  closed_nights: number;
+  affected_bookings: number;
+}
+
 export interface NewBooking {
   room_type_id: string;
   check_in: string;
@@ -96,7 +112,7 @@ export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createApi(
   baseUrl: string,
-  userId: string,
+  token: string | undefined,
   send: Fetch = (url, init) => fetch(url, init),
   policy: RetryPolicy = DEFAULT_POLICY,
 ) {
@@ -109,7 +125,10 @@ export function createApi(
       signal?: AbortSignal;
     } = {},
   ): Promise<T> {
-    const headers: Record<string, string> = { 'X-User-Id': userId, ...init.headers };
+    const headers: Record<string, string> = {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    };
     if (init.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
@@ -127,6 +146,9 @@ export function createApi(
     if (!response.ok) {
       throw new ApiError(await readProblem(response));
     }
+    if (response.status === 204) {
+      return undefined as T;
+    }
     try {
       return (await response.json()) as T;
     } catch {
@@ -136,6 +158,30 @@ export function createApi(
   }
 
   return {
+    login(login: string, password: string): Promise<Session> {
+      return call<Session>('/v1/auth/login', { method: 'POST', body: { login, password } });
+    },
+
+    logout(): Promise<void> {
+      return call<void>('/v1/auth/logout', { method: 'POST' });
+    },
+
+    me(): Promise<User> {
+      return call<User>('/v1/me');
+    },
+
+    booking(id: string): Promise<Booking> {
+      return call<Booking>(`/v1/bookings/${encodeURIComponent(id)}`);
+    },
+
+    /** A function of the staff: the server refuses everyone else. */
+    closeRoomType(id: string, from: string, to: string): Promise<Closing> {
+      return call<Closing>(`/v1/room-types/${encodeURIComponent(id)}/close`, {
+        method: 'POST',
+        body: { from, to },
+      });
+    },
+
     async hotels(): Promise<Hotel[]> {
       return (await call<{ items: Hotel[] }>('/v1/hotels')).items;
     },

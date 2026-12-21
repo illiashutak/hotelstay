@@ -41,14 +41,14 @@ describe('client of the Web API', () => {
     assert.equal(sent[1]?.url, 'http://api/v1/bookings?limit=1&cursor=c1');
   });
 
-  it('names the user and sends the booking as JSON', async () => {
+  it('sends the token and the booking as JSON', async () => {
     const { send, sent } = server(json(booking('a'), 201));
     await createApi('http://api', 'u-guest2', send).book(
       { room_type_id: 'rt-suite', check_in: '2027-06-01', nights: 2 },
       'key-12345678',
     );
     assert.deepEqual(sent[0]?.init?.headers, {
-      'X-User-Id': 'u-guest2',
+      Authorization: 'Bearer u-guest2',
       'Idempotency-Key': 'key-12345678',
       'Content-Type': 'application/json',
     });
@@ -88,5 +88,16 @@ describe('formatting', () => {
 
   it('adds days across months and leap years', () => {
     assert.equal(addDays('2028-02-28', 2), '2028-03-01');
+  });
+
+  it('logs in without a token and accepts the empty answer of logout', async () => {
+    const { send, sent } = server(
+      json({ access_token: 't', expires_at: '2027-01-01T00:00:00Z' }),
+      () => new Response(null, { status: 204 }),
+    );
+    const session = await createApi('http://api', undefined, send).login('guest1', 'secret');
+    assert.deepEqual(sent[0]?.init?.headers, { 'Content-Type': 'application/json' });
+    await createApi('http://api', session.access_token, send).logout();
+    assert.deepEqual(sent[1]?.init?.headers, { Authorization: 'Bearer t' });
   });
 });
