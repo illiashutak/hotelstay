@@ -8,14 +8,18 @@ info:
 servers:
   - url: http://localhost:8080
 security:
-  - userId: []
+  - bearerAuth: []
 tags:
   - name: service
     description: Службові маршрути
+  - name: auth
+    description: Вхід, вихід і поточний користувач
   - name: catalog
     description: Готелі, типи номерів і залишок за ночами
   - name: bookings
     description: Бронювання гостя
+  - name: staff
+    description: Функції персоналу готелю
 paths:
   /health:
     get:
@@ -44,6 +48,112 @@ paths:
               examples:
                 alive:
                   value: { status: ok, instance: app-a }
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Вхід
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              additionalProperties: false
+              properties:
+                login: { type: string }
+                password: { type: string, format: password }
+            examples:
+              user:
+                value: { login: guest1, password: guest1-pass }
+              staff:
+                value: { login: admin, password: admin-pass }
+      responses:
+        '200':
+          description: Токен сесії
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_at]
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, const: Bearer }
+                  expires_at: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Вихід — сесія видаляється на сервері
+      responses:
+        '204':
+          description: Сесію завершено
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: Поточний користувач і його роль
+      responses:
+        '200':
+          description: Власник сесії
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, role]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  role: { type: string, enum: [user, staff] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/room-types/{id}/close:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [staff]
+      operationId: closeRoomType
+      summary: Закрити тип номера на ночі [from, to) на час ремонту (лише staff)
+      description: Наявні бронювання не змінюються; їхня кількість — у відповіді.
+      x-course: staff-action
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              additionalProperties: false
+              properties:
+                from: { type: string, format: date }
+                to: { type: string, format: date }
+            examples:
+              normal:
+                value: { from: '2028-12-01', to: '2028-12-03' }
+      responses:
+        '200':
+          description: Ночі закрито
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [room_type_id, from, to, closed_nights, affected_bookings]
+                properties:
+                  room_type_id: { type: string }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  closed_nights: { type: integer }
+                  affected_bookings: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /v1/hotels:
     get:
       tags: [catalog]
@@ -194,6 +304,38 @@ paths:
               schema: { $ref: '#/components/schemas/Booking' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [bookings]
+      operationId: updateBooking
+      summary: Змінити ім'я гостя
+      description: Власника, стан і версію змінити не можна (422).
+      x-course: update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guest_name]
+              additionalProperties: false
+              properties:
+                guest_name: { type: string, minLength: 1, maxLength: 200 }
+            examples:
+              normal:
+                value: { guest_name: Олександр Коваль }
+              forbidden:
+                value: { guest_name: Олександр Коваль, user_id: u-guest2 }
+      responses:
+        '200':
+          description: Змінене бронювання
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /v1/bookings/{id}/cancel:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -214,11 +356,10 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
 components:
   securitySchemes:
-    userId:
-      type: apiKey
-      in: header
-      name: X-User-Id
-      description: Ідентифікатор користувача з демоданих (тимчасово, до появи входу)
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Непрозорий токен із POST /v1/auth/login
   parameters:
     Id:
       name: id
@@ -241,8 +382,13 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Роль не дозволяє дію
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
-      description: Користувач невідомий
+      description: Немає чинної сесії або хибні облікові дані
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

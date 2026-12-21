@@ -5,38 +5,40 @@ import {
   Injectable,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { Database } from '../platform/database';
 import { problem } from '../platform/problem';
+import { Sessions, type User } from './sessions';
 
-export interface User {
-  id: string;
-  name: string;
-  role: 'user' | 'staff';
-}
+export type { User };
 
-type AuthenticatedRequest = Request & { user?: User };
+type AuthenticatedRequest = Request & { user?: User; token?: string };
 
-/**
- * Who makes the request. Until login exists (lab 3) the caller names a prepared user in
- * X-User-Id; this is not authentication.
- */
+/** Who makes the request: the owner of the session named by `Authorization: Bearer`. */
 @Injectable()
 export class CurrentUserGuard implements CanActivate {
-  constructor(private readonly database: Database) {}
+  constructor(private readonly sessions: Sessions) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const id = request.header('x-user-id');
-    const [user] = id
-      ? await this.database.query<User & Record<string, unknown>>(
-          'SELECT id, name, role FROM app_user WHERE id = $1',
-          [id],
-        )
-      : [];
+    const [scheme, token] = (request.header('authorization') ?? '').split(' ');
+    const user = scheme === 'Bearer' && token ? await this.sessions.user(token) : undefined;
     if (!user) {
-      throw problem(401, 'X-User-Id must name an existing user');
+      throw problem(401, 'log in first: the session is missing, ended or unknown', {
+        'WWW-Authenticate': 'Bearer',
+      });
     }
     request.user = user;
+    request.token = token;
+    return true;
+  }
+}
+
+/** A function of the hotel's staff; used after CurrentUserGuard. */
+@Injectable()
+export class StaffGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    if (context.switchToHttp().getRequest<AuthenticatedRequest>().user?.role !== 'staff') {
+      throw problem(403, 'only the staff of the hotel may do this');
+    }
     return true;
   }
 }
@@ -44,4 +46,9 @@ export class CurrentUserGuard implements CanActivate {
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): User | undefined =>
     context.switchToHttp().getRequest<AuthenticatedRequest>().user,
+);
+
+export const CurrentToken = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): string | undefined =>
+    context.switchToHttp().getRequest<AuthenticatedRequest>().token,
 );

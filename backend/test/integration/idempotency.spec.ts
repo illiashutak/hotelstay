@@ -39,7 +39,7 @@ describe('Idempotency-Key of POST /v1/bookings', () => {
   const book = (body: object | string, key: string | undefined, user = GUEST, app = api.app) => {
     const pending = request(app.getHttpServer())
       .post('/v1/bookings')
-      .set('X-User-Id', user)
+      .set(api.auth(user))
       .set('Content-Type', 'application/json');
     return (key === undefined ? pending : pending.set('Idempotency-Key', key)).send(body);
   };
@@ -97,7 +97,7 @@ describe('Idempotency-Key of POST /v1/bookings', () => {
     const refused = await book(stay(room), key).expect(409);
     await request(api.server())
       .post(`/v1/bookings/${(holder.body as Booking).id}/cancel`)
-      .set('X-User-Id', GUEST)
+      .set(api.auth(GUEST))
       .expect(200);
 
     const repeated = await book(stay(room), key).expect(409);

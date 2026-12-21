@@ -58,6 +58,11 @@ export function loadContract(file: string): Contract {
         pointer = response.$ref.slice(1);
         response = document.components.responses[pointer.split('/').at(-1) ?? ''];
       }
+      // a described answer without a body, such as 204
+      if (response && !response.content && text === '') {
+        covered.add(operationId);
+        return;
+      }
       if (!response?.content?.[type]) {
         throw new Error(`${operationId}: ${status} ${type} is not described in ${file}`);
       }

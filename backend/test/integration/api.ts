@@ -15,6 +15,8 @@ export interface TestApi {
   app: NestExpressApplication;
   server: () => App;
   db: Client;
+  /** Headers of a demo user who is logged in. */
+  auth(userId: string): { Authorization: string };
   /** A room type of hotel h-kyiv on sale for June 2027 at 1000, 1001, ... minor units. */
   roomType(rooms: number): Promise<string>;
   available(roomTypeId: string, from: string, nights: number): Promise<number[]>;
@@ -40,13 +42,25 @@ export async function startApi(): Promise<TestApi> {
 
   const db = new Client({ connectionString: TEST_DATABASE_URL });
   await db.connect();
-  // the pool connects lazily: make it do so before the first test
-  await request(server()).get('/v1/hotels').expect(200);
+  // the logins also make the pool, which connects lazily, do so before the first test
+  const tokens = new Map<string, string>();
+  for (const [userId, login] of [
+    ['u-guest1', 'guest1'],
+    ['u-guest2', 'guest2'],
+    ['u-staff', 'admin'],
+  ] as const) {
+    const response = await request(server())
+      .post('/v1/auth/login')
+      .send({ login, password: `${login}-pass` })
+      .expect(200);
+    tokens.set(userId, (response.body as { access_token: string }).access_token);
+  }
 
   return {
     app,
     server,
     db,
+    auth: (userId) => ({ Authorization: `Bearer ${tokens.get(userId) ?? 'unknown-token'}` }),
     async roomType(rooms) {
       const id = `rt-${randomUUID()}`;
       await db.query(

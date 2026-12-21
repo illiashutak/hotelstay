@@ -10,6 +10,7 @@ export interface AppConfig {
   databaseUrl: string;
   /** How long an unpaid booking keeps its rooms. */
   holdTtlSeconds: number;
+  sessionTtlSeconds: number;
   /** How long the result of an Idempotency-Key is kept. */
   idempotencyTtlSeconds: number;
   idempotencyCleanupSeconds: number;
@@ -71,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     instance: env['INSTANCE'] || role,
     databaseUrl,
     holdTtlSeconds: integer('HOLD_TTL_SECONDS', 1800, 1),
+    sessionTtlSeconds: integer('SESSION_TTL_SECONDS', 28_800, 1),
     idempotencyTtlSeconds: integer('IDEMPOTENCY_TTL_SECONDS', 86_400, 1),
     idempotencyCleanupSeconds: integer('IDEMPOTENCY_CLEANUP_SECONDS', 60, 1),
     faults: env['FAULTS'] === 'on',

@@ -45,6 +45,7 @@ services:
       INSTANCE: app-a
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
       IDEMPOTENCY_TTL_SECONDS: ${IDEMPOTENCY_TTL_SECONDS:-86400}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
       FAULTS: 'on'
@@ -60,6 +61,7 @@ services:
       INSTANCE: app-b
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
       IDEMPOTENCY_TTL_SECONDS: ${IDEMPOTENCY_TTL_SECONDS:-86400}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
       FAULTS: 'on'

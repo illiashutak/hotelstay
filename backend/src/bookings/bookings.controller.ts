@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -14,7 +15,7 @@ import type { Response } from 'express';
 import { CurrentUser, CurrentUserGuard, type User } from '../accounts/current-user';
 import { problem } from '../platform/problem';
 import type { Booking } from './booking';
-import { parseCreateBooking } from './booking-input';
+import { parseBookingChange, parseCreateBooking } from './booking-input';
 import { type BookingPage, BookingsService } from './bookings.service';
 import { requireKey } from './idempotency';
 
@@ -54,6 +55,15 @@ export class BookingsController {
   @Get(':id')
   get(@CurrentUser() user: User, @Param('id') id: string): Promise<Booking> {
     return this.bookings.get(user, id);
+  }
+
+  @Patch(':id')
+  change(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<Booking> {
+    return this.bookings.rename(user, id, parseBookingChange(body).guestName);
   }
 
   @Post(':id/cancel')

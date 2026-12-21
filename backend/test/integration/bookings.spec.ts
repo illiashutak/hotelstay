@@ -36,14 +36,13 @@ describe('bookings on PostgreSQL', () => {
   const book = (body: object | string, user = GUEST) =>
     request(api.server())
       .post('/v1/bookings')
-      .set('X-User-Id', user)
+      .set(api.auth(user))
       .set('Idempotency-Key', randomUUID())
       .set('Content-Type', 'application/json')
       .send(body);
-  const read = (path: string, user = GUEST) =>
-    request(api.server()).get(path).set('X-User-Id', user);
+  const read = (path: string, user = GUEST) => request(api.server()).get(path).set(api.auth(user));
   const cancel = (id: string, user = GUEST) =>
-    request(api.server()).post(`/v1/bookings/${id}/cancel`).set('X-User-Id', user);
+    request(api.server()).post(`/v1/bookings/${id}/cancel`).set(api.auth(user));
   const stay = (room: string, nights = 2) => ({
     room_type_id: room,
     check_in: '2027-06-01',
@@ -149,7 +148,7 @@ describe('bookings on PostgreSQL', () => {
 
     it.each([undefined, 'u-nobody'])('answers 401 to the user %s', async (user) => {
       const pending = request(api.server()).post('/v1/bookings').send(stay('rt-attic'));
-      const response = await (user ? pending.set('X-User-Id', user) : pending).expect(401);
+      const response = await (user ? pending.set(api.auth(user)) : pending).expect(401);
       contract.check('createBooking', response);
     });
   });
@@ -326,6 +325,9 @@ describe('bookings on PostgreSQL', () => {
 
   it('has checked a response of every operation of the contract', () => {
     // GET /health is checked by the stand tests and the unit tests
-    expect(contract.uncovered()).toEqual(['getHealth']);
+    // the routes of login and access are checked by access.spec.ts
+    expect(contract.uncovered().sort()).toEqual(
+      ['closeRoomType', 'getHealth', 'getMe', 'login', 'logout', 'updateBooking'].sort(),
+    );
   });
 });

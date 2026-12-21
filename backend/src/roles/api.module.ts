@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AccountsModule } from '../accounts/accounts.module';
 import { BookingsModule } from '../bookings/bookings.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import type { AppConfig } from '../platform/config';
@@ -10,7 +11,7 @@ export class ApiModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: ApiModule,
-      imports: [PlatformModule.register(config), CatalogModule, BookingsModule],
+      imports: [PlatformModule.register(config), AccountsModule, CatalogModule, BookingsModule],
     };
   }
 }

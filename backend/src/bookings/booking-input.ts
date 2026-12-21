@@ -12,6 +12,25 @@ export interface CreateBooking {
 
 const FIELDS = ['room_type_id', 'check_in', 'nights', 'guest_name'];
 
+/**
+ * The body of PATCH /v1/bookings/{id}: only the name of the guest may change. The owner, the
+ * status and the version belong to the server.
+ */
+export function parseBookingChange(body: unknown): { guestName: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw problem(422, 'the body must be a JSON object');
+  }
+  const { guest_name: guestName, ...rest } = body as Record<string, unknown>;
+  const [forbidden] = Object.keys(rest);
+  if (forbidden !== undefined) {
+    throw problem(422, `field ${forbidden} cannot be changed`);
+  }
+  if (!isGuestName(guestName)) {
+    throw problem(422, 'guest_name must be a string of 1 to 200 characters');
+  }
+  return { guestName };
+}
+
 /** The request body of POST /v1/bookings, as the contract describes it. */
 export function parseCreateBooking(body: unknown): CreateBooking {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {

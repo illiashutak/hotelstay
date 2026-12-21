@@ -60,9 +60,17 @@ describe('core stand', () => {
 });
 
 describe('booking through nginx', () => {
-  const headers = { 'X-User-Id': 'u-guest1', 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
   it('books, reads and cancels on the stand with its demo data', async () => {
+    // logs in through one instance; the session works on both
+    const login = await fetch(`${INSTANCES['app-a']}/v1/auth/login`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ login: 'guest1', password: 'guest1-pass' }),
+    });
+    const { access_token: token } = (await login.json()) as { access_token: string };
+    headers['Authorization'] = `Bearer ${token}`;
     const post = (base: string) =>
       fetch(`${base}/v1/bookings`, {
         method: 'POST',

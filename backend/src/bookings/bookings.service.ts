@@ -131,6 +131,21 @@ export class BookingsService {
     };
   }
 
+  /** Changes the name of the guest of a live booking. */
+  async rename(user: User, id: string, guestName: string): Promise<Booking> {
+    return this.database.transaction(async (client) => {
+      const booking = await this.row(client, user, id, 'FOR UPDATE OF b');
+      if (booking.status === 'cancelled' || booking.status === 'expired') {
+        throw problem(409, `the booking is ${booking.status}`);
+      }
+      await client.query(
+        'UPDATE booking SET guest_name = $2, version = version + 1 WHERE id = $1',
+        [id, guestName],
+      );
+      return toBooking(await this.row(client, user, id));
+    });
+  }
+
   /** Cancelling twice gives the same state and returns the nights once. */
   async cancel(user: User, id: string): Promise<Booking> {
     const roomTypeId = (await this.get(user, id)).room_type_id;
