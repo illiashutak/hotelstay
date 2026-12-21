@@ -1,0 +1,10 @@
+students:
+  - Шутак І.І.
+group: ІТІНФ-23-2
+faculty: ""
+department: ""
+city: Харків
+teacher: Ковтуненко А.Р.
+topic: Готель (HotelStay)
+# address of the published repository; empty until it is published
+repository: ""
