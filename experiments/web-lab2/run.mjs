@@ -8,7 +8,8 @@ import { DEFAULT_POLICY } from '../../frontend/lib/retry.ts';
 
 const NGINX = 'http://localhost:8080';
 const INSTANCES = ['http://localhost:8001', 'http://localhost:8002'];
-const USER = 'u-guest1';
+const LOGIN = { login: 'guest1', password: 'guest1-pass' }; // demo data of the stand
+let token;
 const FAULT = '/faults/after_commit_before_response';
 const ROOT = new URL('../../', import.meta.url);
 const RESULTS = new URL('results/web-lab2/', ROOT);
@@ -53,7 +54,11 @@ function nights(roomTypeId) {
 async function post(base, body, key) {
   const response = await fetch(`${base}/v1/bookings`, {
     method: 'POST',
-    headers: { 'X-User-Id': USER, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
     body: JSON.stringify(body),
   });
   return { status: response.status, body: await response.json() };
@@ -159,7 +164,7 @@ async function clientRetries() {
     attempts.push({ status: response.status, ms: Date.now() - started });
     return response;
   };
-  const api = createApi(NGINX, USER, send, {
+  const api = createApi(NGINX, token, send, {
     ...DEFAULT_POLICY,
     sleep: (ms) => {
       pauses.push(Math.round(ms));
@@ -179,6 +184,7 @@ async function clientRetries() {
 }
 
 try {
+  token = (await createApi(NGINX, undefined).login(LOGIN.login, LOGIN.password)).access_token;
   const summary = {
     last_room: await lastRoom({ rounds: 20, requests: 30 }),
     lost_response: await lostResponse(),
