@@ -4,7 +4,7 @@
 
 <!-- diagram: architecture -->
 ```mermaid
-flowchart LR
+flowchart TD
   browser[Браузер · клієнт Next.js :8081] -->|:8080, CORS| nginx[nginx · least_conn]
   nginx --> a[app-a · ROLE=api]
   nginx --> b[app-b · ROLE=api]
@@ -12,18 +12,19 @@ flowchart LR
   a --> pg[(PostgreSQL)]
   b --> pg
   migrate[migrate] -->|SQL-міграції| pg
-  kafka[(Kafka)]
 ```
 
 Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
 власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
-лише через nginx. Kafka вже піднімається, але застосунок почне звертатися до неї пізніше.
+лише через nginx. Kafka вже піднімається разом зі стендом, але застосунок почне звертатися до неї пізніше, тому на
+схемі її ще немає.
 
 ## Дані
 
 <!-- diagram: data-model -->
 ```mermaid
 erDiagram
+  direction LR
   hotel ||--o{ room_type : "має"
   room_type ||--o{ room_night : "продається по ночах"
   room_type ||--o{ booking : "бронюється"
