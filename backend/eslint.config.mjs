@@ -14,5 +14,7 @@ export default tseslint.config(
     },
   },
   { files: ['**/*.{js,mjs}'], ...tseslint.configs.disableTypeChecked },
+  // the thread of lab 2 is CommonJS, see its header
+  { files: ['src/**/*.js'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
   prettier,
 );

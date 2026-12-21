@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { problem } from '../platform/problem';
-import { ApiTokenGuard } from './api-token.guard';
+import { ApiTokenGuard } from '../platform/api-token.guard';
 import { parseChannelBooking, REQUEST_ID } from './channel-input';
 import { ChannelQueue } from './channel-queue';
 import { ChannelStore } from './channel-store';

@@ -3,6 +3,9 @@ web.openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1health/get/responses'
     - '#/paths/~1v1~1hotels/get/responses'
+  # the request the server must refuse with 422
+  no-invalid-media-type-examples:
+    - '#/paths/~1v1~1bookings~1{id}/patch/requestBody/content/application~1json/examples/forbidden/value/user_id'
 dpc.openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1health/get/responses'

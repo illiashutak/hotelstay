@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../platform/database';
-import { ApiTokenGuard } from './api-token.guard';
+import { ApiTokenGuard } from '../platform/api-token.guard';
 import { ChannelQueue } from './channel-queue';
 import { ChannelStore } from './channel-store';
 import { ChannelsController } from './channels.controller';

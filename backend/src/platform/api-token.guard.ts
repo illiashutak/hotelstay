@@ -1,8 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { APP_CONFIG, type AppConfig } from '../platform/config';
-import { problem } from '../platform/problem';
+import { APP_CONFIG, type AppConfig } from './config';
+import { problem } from './problem';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 

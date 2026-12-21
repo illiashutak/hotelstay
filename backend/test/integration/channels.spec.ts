@@ -317,6 +317,7 @@ describe('partner channel bookings on PostgreSQL', () => {
   });
 
   it('has checked a response of every operation of the contract', () => {
-    expect(contract.uncovered()).toEqual(['getHealth']);
+    // the calculation routes are checked by forecast.spec.ts
+    expect(contract.uncovered().sort()).toEqual(['getCompute', 'getHealth', 'startCompute']);
   });
 });

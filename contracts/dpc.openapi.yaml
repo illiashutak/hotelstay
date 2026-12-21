@@ -14,6 +14,8 @@ tags:
     description: Службові маршрути
   - name: channels
     description: Бронювання партнерських каналів і стан ресурсу
+  - name: forecast
+    description: Прогноз номероночей (ЛР2)
 paths:
   /health:
     get:
@@ -139,6 +141,49 @@ paths:
               schema: { $ref: '#/components/schemas/RoomNightState' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/compute:
+    post:
+      tags: [forecast]
+      operationId: startCompute
+      summary: Прогноз номероночей — паралельний чисельний інтеграл (ЛР2)
+      description: |
+        Інтеграл `n(d) = N (0,6 + 0,3 cos 2π(d−196)/365)` на `[a, b]` днів, де `N` — кількість
+        номерів (`rooms`). Приймається одразу; результат — `GET /v1/compute/{id}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ComputeCreate' }
+            examples:
+              normal:
+                value: { a: 0, b: 365, n: 20000000, workers: 4 }
+      responses:
+        '202':
+          description: Розрахунок прийнято
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComputeJob' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/compute/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [forecast]
+      operationId: getCompute
+      summary: Стан і результат розрахунку
+      responses:
+        '200':
+          description: Стан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComputeJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     apiToken:
@@ -186,6 +231,58 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    ComputeCreate:
+      type: object
+      required: [a, b, n, workers]
+      additionalProperties: false
+      properties:
+        a: { type: number, description: 'Початок проміжку, дні' }
+        b: { type: number, description: 'Кінець проміжку, дні; більший за a' }
+        n: { type: integer, minimum: 1, maximum: 2000000000, description: Кількість частин }
+        workers: { type: integer, enum: [1, 2, 4] }
+        method: { type: string, enum: [midpoint, trapezoid, simpson], default: midpoint }
+        order: { type: string, enum: [ascending, descending], default: ascending }
+        mode:
+          type: string
+          enum: [local, none, lock]
+          default: local
+          description: Локальні суми, спільна сума без синхронізації або з блокуванням
+        split:
+          type: string
+          enum: [block, cyclic]
+          default: block
+          description: Суцільні відрізки частин кожному потоку або частини по черзі
+        function:
+          type: string
+          enum: [rooms, exp]
+          default: rooms
+          description: '`exp` — тестова функція для порядку збіжності'
+        rooms: { type: integer, minimum: 1, maximum: 1000000, default: 506 }
+    ComputeJob:
+      type: object
+      required: [id, state, active_parts, result]
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [running, done, failed] }
+        active_parts: { type: integer, description: Скільки потоків ще обчислює }
+        result:
+          type: [object, 'null']
+          required: [value, reference, error, relative_error, workers, wall_s, spawn_s, compute_s, threads_s]
+          properties:
+            value: { type: number }
+            reference: { type: number, description: Значення через первісну }
+            error: { type: number, description: '|value − reference|' }
+            relative_error: { type: number }
+            workers: { type: integer }
+            wall_s: { type: number, description: 'Увесь час: запуск потоків, передавання, обчислення' }
+            spawn_s: { type: number }
+            compute_s: { type: number }
+            threads_s: { type: array, items: { type: number }, description: Час роботи кожного потоку }
+            n: { type: integer }
+            method: { type: string }
+            order: { type: string }
+            mode: { type: string }
+            split: { type: string }
     Problem:
       type: object
       required: [type, title, status]
