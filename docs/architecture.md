@@ -1,0 +1,66 @@
+# Архітектура
+
+## Компоненти
+
+<!-- diagram: architecture -->
+```mermaid
+flowchart LR
+  browser[Браузер · клієнт Next.js :8081] -->|:8080, CORS| nginx[nginx · least_conn]
+  nginx --> a[app-a · ROLE=api]
+  nginx --> b[app-b · ROLE=api]
+  dpc[Клієнт DPC] -->|:8000| compute[compute · ROLE=compute]
+  a --> pg[(PostgreSQL)]
+  b --> pg
+  migrate[migrate] -->|SQL-міграції| pg
+  kafka[(Kafka)]
+```
+
+Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
+власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
+лише через nginx. Kafka вже піднімається, але застосунок почне звертатися до неї пізніше.
+
+## Дані
+
+<!-- diagram: data-model -->
+```mermaid
+erDiagram
+  hotel ||--o{ room_type : "має"
+  room_type ||--o{ room_night : "продається по ночах"
+  room_type ||--o{ booking : "бронюється"
+  app_user ||--o{ booking : "володіє"
+  room_night {
+    text room_type_id PK
+    date night PK
+    int rooms
+    int available
+    bigint price_minor
+    bool closed
+  }
+  booking {
+    uuid id PK
+    text user_id FK
+    text room_type_id FK
+    date check_in
+    int nights
+    bigint total_minor
+    bigint prepayment_minor
+    text status
+    int version
+    timestamptz expires_at
+  }
+```
+
+Бронювання не посилається на окремі рядки `room_night`: ночі визначаються типом номера, датою
+заїзду й кількістю ночей. Рядки `room_night` змінює лише модуль `backend/src/inventory/`.
+
+## Транзакція бронювання
+
+1. Окремою транзакцією завершуються прострочені `held` цього типу номера, їхні ночі повертаються.
+2. `SELECT … FOR UPDATE` блокує всі ночі запиту в порядку дат.
+3. Умовний `UPDATE … WHERE available > 0 AND NOT closed` має змінити рівно стільки рядків,
+   скільки ночей; інакше відкат і 409.
+4. У тій самій транзакції додається рядок `booking`; відповідь 201 надсилається після `COMMIT`.
+
+Усі, хто змінює ночі, блокують їх у порядку дат, тому транзакції стають у чергу без взаємних
+блокувань. Обмеження `CHECK (available BETWEEN 0 AND rooms)` не дає зберегти ні перепродаж, ні
+подвійне повернення ночі.
