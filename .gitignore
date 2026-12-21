@@ -1,0 +1,25 @@
+# local working files, never committed
+PLAN.md
+.claude/
+notes/
+*.local.md
+
+# secrets and environment
+.env
+.env.*
+!.env.example
+
+# dependencies and build output
+node_modules/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+# generated reports and large generated data
+reports/out/
+data/
+*.log
+.DS_Store
