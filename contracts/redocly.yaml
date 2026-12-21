@@ -1,0 +1,6 @@
+# Lint settings of the contracts (`make contracts`).
+extends:
+  - recommended
+rules:
+  info-license: off # a course project, no published licence of the API
+  no-server-example.com: off # the stand is served on localhost
