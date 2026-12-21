@@ -8,6 +8,7 @@ deps:
 
 lint:
 	cd backend && npm run -s typecheck && npm run -s lint
+	cd backend && npx prettier --config .prettierrc --check ../experiments
 
 test:
 	cd backend && npm test
