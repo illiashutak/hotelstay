@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   type Booking,
@@ -8,6 +8,7 @@ import {
   type Hotel,
   type Night,
   type Problem,
+  ResultUnknownError,
 } from '../lib/api';
 import { addDays, money } from '../lib/format';
 import { ProblemView } from './problem-view';
@@ -47,6 +48,8 @@ export default function Page() {
   const [problem, setProblem] = useState<Problem>();
   const [created, setCreated] = useState<Booking>();
   const [busy, setBusy] = useState(false);
+  // the key of a booking whose result is unknown: a repeat of the same booking must reuse it
+  const unknown = useRef<{ intent: string; key: string }>(undefined);
 
   const currency =
     hotels.find((hotel) => hotel.room_types.some((type) => type.id === roomTypeId))?.currency ?? '';
@@ -90,17 +93,21 @@ export default function Page() {
     event.preventDefault();
     setCreated(undefined);
     void act(async () => {
+      const request = {
+        room_type_id: roomTypeId,
+        check_in: checkIn,
+        nights,
+        ...(guestName.trim() ? { guest_name: guestName.trim() } : {}),
+      };
+      const intent = JSON.stringify([userId, request]);
+      const key = unknown.current?.intent === intent ? unknown.current.key : crypto.randomUUID();
       try {
-        const booking = await api.book({
-          room_type_id: roomTypeId,
-          check_in: checkIn,
-          nights,
-          ...(guestName.trim() ? { guest_name: guestName.trim() } : {}),
-        });
-        setCreated(booking);
+        setCreated(await api.book(request, key));
+        unknown.current = undefined;
       } catch (error) {
+        unknown.current = error instanceof ResultUnknownError ? { intent, key } : undefined;
         // show what is left now, then report why the booking was refused
-        await loadAvailability().catch(() => undefined);
+        await refresh().catch(() => undefined);
         throw error;
       }
       await refresh();

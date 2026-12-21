@@ -43,13 +43,13 @@ describe('client of the Web API', () => {
 
   it('names the user and sends the booking as JSON', async () => {
     const { send, sent } = server(json(booking('a'), 201));
-    await createApi('http://api', 'u-guest2', send).book({
-      room_type_id: 'rt-suite',
-      check_in: '2027-06-01',
-      nights: 2,
-    });
+    await createApi('http://api', 'u-guest2', send).book(
+      { room_type_id: 'rt-suite', check_in: '2027-06-01', nights: 2 },
+      'key-12345678',
+    );
     assert.deepEqual(sent[0]?.init?.headers, {
       'X-User-Id': 'u-guest2',
+      'Idempotency-Key': 'key-12345678',
       'Content-Type': 'application/json',
     });
     assert.equal(sent[0]?.init?.method, 'POST');

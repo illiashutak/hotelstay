@@ -3,6 +3,8 @@
  * additional fields works as before.
  */
 
+import { DEFAULT_POLICY, type RetryPolicy, withRetries } from './retry.ts';
+
 export interface RoomType {
   id: string;
   name: string;
@@ -51,6 +53,8 @@ export interface Problem {
   title: string;
   detail: string | undefined;
   requestId: string | null;
+  /** Retry-After of the answer, in seconds. */
+  retryAfter?: number;
 }
 
 export class ApiError extends Error {
@@ -62,15 +66,50 @@ export class ApiError extends Error {
   }
 }
 
+/** The attempts ran out: the booking may or may not exist. */
+export class ResultUnknownError extends ApiError {
+  constructor(last: Problem) {
+    super({
+      status: last.status,
+      title: 'Результат невідомий',
+      detail:
+        'Сервер не підтвердив, чи створено бронювання. Натисніть «Забронювати» ще раз із тими ' +
+        'самими даними: повтор матиме той самий ключ і не створить другого бронювання.',
+      requestId: last.requestId,
+    });
+  }
+}
+
+/** The shortest pause before repeating a booking, or undefined if its outcome is final. */
+function retryAfterMs(error: unknown): number | undefined {
+  if (!(error instanceof ApiError)) {
+    return undefined;
+  }
+  const { status, retryAfter } = error.problem;
+  const unanswered = [0, 500, 502, 503, 504].includes(status);
+  // 409 with Retry-After: the first attempt is still being processed
+  const later = status === 429 || (status === 409 && retryAfter !== undefined);
+  return unanswered || later ? (retryAfter ?? 0) * 1000 : undefined;
+}
+
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createApi(
   baseUrl: string,
   userId: string,
   send: Fetch = (url, init) => fetch(url, init),
+  policy: RetryPolicy = DEFAULT_POLICY,
 ) {
-  async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-    const headers: Record<string, string> = { 'X-User-Id': userId };
+  async function call<T>(
+    path: string,
+    init: {
+      method?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<T> {
+    const headers: Record<string, string> = { 'X-User-Id': userId, ...init.headers };
     if (init.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
@@ -80,19 +119,20 @@ export function createApi(
         method: init.method ?? 'GET',
         headers,
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        ...(init.signal ? { signal: init.signal } : {}),
       });
     } catch {
-      throw new ApiError({
-        status: 0,
-        title: 'Сервер недоступний',
-        detail: 'Відповіді немає: перевірте, чи запущено стенд.',
-        requestId: null,
-      });
+      throw noAnswer();
     }
     if (!response.ok) {
       throw new ApiError(await readProblem(response));
     }
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      // the connection broke in the middle of the answer
+      throw noAnswer();
+    }
   }
 
   return {
@@ -106,8 +146,20 @@ export function createApi(
       return (await call<{ nights: Night[] }>(path)).nights;
     },
 
-    book(booking: NewBooking): Promise<Booking> {
-      return call<Booking>('/v1/bookings', { method: 'POST', body: booking });
+    /** Every attempt carries the same key, so the booking is made at most once. */
+    book(booking: NewBooking, idempotencyKey: string): Promise<Booking> {
+      return withRetries(
+        (signal) =>
+          call<Booking>('/v1/bookings', {
+            method: 'POST',
+            body: booking,
+            headers: { 'Idempotency-Key': idempotencyKey },
+            signal,
+          }),
+        retryAfterMs,
+        (error) => new ResultUnknownError((error as ApiError).problem),
+        policy,
+      );
     },
 
     cancel(id: string): Promise<Booking> {
@@ -136,6 +188,15 @@ export function createApi(
 
 export type Api = ReturnType<typeof createApi>;
 
+function noAnswer(): ApiError {
+  return new ApiError({
+    status: 0,
+    title: 'Сервер недоступний',
+    detail: 'Відповіді немає: перевірте, чи запущено стенд.',
+    requestId: null,
+  });
+}
+
 async function readProblem(response: Response): Promise<Problem> {
   // a proxy between the client and the service may answer with something else than JSON
   const body = (await response.json().catch(() => ({}))) as Partial<Problem>;
@@ -144,5 +205,11 @@ async function readProblem(response: Response): Promise<Problem> {
     title: typeof body.title === 'string' ? body.title : response.statusText,
     detail: typeof body.detail === 'string' ? body.detail : undefined,
     requestId: response.headers.get('x-request-id'),
+    ...retryAfterHeader(response),
   };
+}
+
+function retryAfterHeader(response: Response): { retryAfter?: number } {
+  const value = response.headers.get('retry-after');
+  return value !== null && /^[0-9]+$/.test(value) ? { retryAfter: Number(value) } : {};
 }
