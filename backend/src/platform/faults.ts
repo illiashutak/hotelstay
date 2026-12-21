@@ -16,7 +16,7 @@ export class Faults {
     private readonly logger: JsonLogger,
   ) {}
 
-  hit(place: 'after_commit_before_response'): void {
+  hit(place: 'after_commit_before_response' | 'after_effect_before_ack'): void {
     if (!this.config.faults) {
       return;
     }

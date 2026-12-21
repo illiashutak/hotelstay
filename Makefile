@@ -26,7 +26,7 @@ client:
 up: .env
 	docker compose up -d --build --wait
 
-# needs PostgreSQL of the stand; works in its own database app_test
+# needs PostgreSQL and Kafka of the stand; works in its own database app_test and topics
 integration-test:
 	cd backend && npm run -s test:integration
 

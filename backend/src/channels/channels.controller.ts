@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { problem } from '../platform/problem';
 import { ApiTokenGuard } from '../platform/api-token.guard';
@@ -6,6 +6,7 @@ import { parseChannelBooking, REQUEST_ID } from './channel-input';
 import { ChannelQueue } from './channel-queue';
 import { ChannelStore } from './channel-store';
 import { toChannelBooking } from './channel-view';
+import { EffectReceiver } from './effect-receiver';
 import { type RoomNightState, RoomNightService } from './room-night.service';
 
 @Controller('v1')
@@ -15,6 +16,7 @@ export class ChannelsController {
     private readonly queue: ChannelQueue,
     private readonly store: ChannelStore,
     private readonly roomNight: RoomNightService,
+    private readonly receiver: EffectReceiver,
   ) {}
 
   @Post('channel-bookings')
@@ -45,6 +47,16 @@ export class ChannelsController {
       throw problem(404, 'no such request');
     }
     return toChannelBooking(row);
+  }
+
+  /** Internal: an executor delivers the effect of a task. Repeating the call is safe. */
+  @Put('channel-effects/:id')
+  async applyEffect(@Param('id') id: string) {
+    const effect = REQUEST_ID.test(id) ? await this.receiver.apply(id) : undefined;
+    if (!effect) {
+      throw problem(404, 'no such request');
+    }
+    return effect;
   }
 
   @Get('room-night/:id')

@@ -1,4 +1,6 @@
-export const ROLES = ['api', 'compute'] as const;
+import { hostname } from 'node:os';
+
+export const ROLES = ['api', 'compute', 'executor'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface AppConfig {
@@ -26,6 +28,16 @@ export interface AppConfig {
   workers: number;
   /** `unsafe` removes the protection of the resource, for the experiment of item O1.4 only. */
   resourceMode: 'locked' | 'unsafe';
+  /** Who processes accepted requests: the pool inside compute (lab 1) or executor nodes (lab 3). */
+  execution: 'local' | 'tasks';
+  /** Tasks that may be unfinished at once; the rest wait in the queue. */
+  inFlightLimit: number;
+  /** Brokers, `host:port` separated by commas. */
+  kafkaBootstrap: string;
+  tasksTopic: string;
+  executorsGroup: string;
+  /** Where the executors send the effect. */
+  computeUrl: string;
   /** Duration of the simulated confirmation in the sales channel. */
   slowCallMinMs: number;
   slowCallMaxMs: number;
@@ -47,12 +59,24 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`PORT must be a port number, got '${env['PORT'] ?? ''}'`);
   }
   const databaseUrl = env['DATABASE_URL'] ?? '';
-  if (!databaseUrl) {
+  if (!databaseUrl && role !== 'executor') {
     throw new Error(`DATABASE_URL is required by the ${role} role`);
   }
   const apiToken = env['API_TOKEN'] ?? '';
-  if (role === 'compute' && !apiToken) {
-    throw new Error('API_TOKEN is required by the compute role');
+  if (role !== 'api' && !apiToken) {
+    throw new Error(`API_TOKEN is required by the ${role} role`);
+  }
+  const execution = env['EXECUTION'] || 'local';
+  if (execution !== 'local' && execution !== 'tasks') {
+    throw new Error(`EXECUTION must be local or tasks, got '${execution}'`);
+  }
+  const kafkaBootstrap = env['KAFKA_BOOTSTRAP'] ?? '';
+  if (!kafkaBootstrap && (role === 'executor' || (role === 'compute' && execution === 'tasks'))) {
+    throw new Error(`KAFKA_BOOTSTRAP is required by the ${role} role`);
+  }
+  const computeUrl = env['COMPUTE_URL'] ?? '';
+  if (role === 'executor' && !computeUrl) {
+    throw new Error('COMPUTE_URL is required by the executor role');
   }
   const integer = (name: string, fallback: number, min: number) => {
     const value = Number(env[name] || fallback);
@@ -69,7 +93,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   return {
     role,
     port,
-    instance: env['INSTANCE'] || role,
+    // replicas of the executor are told apart by their container
+    instance: env['INSTANCE'] || (role === 'executor' ? `executor-${hostname()}` : role),
     databaseUrl,
     holdTtlSeconds: integer('HOLD_TTL_SECONDS', 1800, 1),
     sessionTtlSeconds: integer('SESSION_TTL_SECONDS', 28_800, 1),
@@ -82,6 +107,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     queueCapacity: integer('QUEUE_CAPACITY', 50, 1),
     workers: integer('WORKERS', 4, 1),
     resourceMode,
+    execution,
+    inFlightLimit: integer('IN_FLIGHT_LIMIT', 8, 1),
+    kafkaBootstrap,
+    tasksTopic: env['TASKS_TOPIC'] || 'channel-tasks',
+    executorsGroup: env['EXECUTORS_GROUP'] || 'channel-executors',
+    computeUrl,
     slowCallMinMs,
     slowCallMaxMs: integer('SLOW_CALL_MAX_MS', 900, slowCallMinMs),
   };

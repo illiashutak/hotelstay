@@ -80,8 +80,46 @@ services:
       QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
       WORKERS: ${WORKERS:-4}
       RESOURCE_MODE: ${RESOURCE_MODE:-locked}
+      # tasks: the executors process the accepted requests (lab 3); local: the pool of lab 1
+      EXECUTION: ${EXECUTION:-tasks}
+      IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-8}
+      KAFKA_BOOTSTRAP: kafka:9092
+      # kafkajs 2.2.4 on Node 24 sets negative timers; the warning is not a JSON log line
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+    # flags of the controlled failures are created here and taken by the executors
+    volumes:
+      - faults:/faults
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${COMPUTE_PORT:-8000}:8000"
+
+  # nodes that execute the tasks; they reach the resource only through compute
+  executor:
+    <<: *backend
+    deploy:
+      replicas: 2
+    environment:
+      ROLE: executor
+      API_TOKEN: ${API_TOKEN:-dev-token}
+      KAFKA_BOOTSTRAP: kafka:9092
+      COMPUTE_URL: http://compute:8000
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+      # tasks one node executes at once
+      WORKERS: ${WORKERS:-4}
+      SLOW_CALL_MIN_MS: ${SLOW_CALL_MIN_MS:-200}
+      SLOW_CALL_MAX_MS: ${SLOW_CALL_MAX_MS:-900}
+      FAULTS: 'on'
+    volumes:
+      - faults:/faults
+    depends_on:
+      compute:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
   postgres:
     image: postgres:17.11
@@ -116,6 +154,21 @@ services:
         condition: service_healthy
     restart: "no"
 
+  kafka-init:
+    image: apache/kafka:4.3.1
+    profiles: [core]
+    command: [sh, /kafka/topics.sh]
+    environment:
+      BOOTSTRAP: kafka:9092
+      # one partition per task that may be unfinished at once
+      TOPICS: channel-tasks:8
+    volumes:
+      - ./configs/kafka:/kafka:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
   kafka:
     image: apache/kafka:4.3.1
     profiles: [core]
@@ -131,9 +184,13 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # tasks not acknowledged yet must survive a recreation of the broker
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
     ports:
       - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
     healthcheck:
       test:
         - CMD-SHELL
@@ -145,4 +202,5 @@ services:
 
 volumes:
   pgdata:
+  kafkadata:
   faults:

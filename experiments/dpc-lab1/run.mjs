@@ -33,10 +33,14 @@ function percentiles(values) {
   return { count: sorted.length, p50: rank(50), p95: rank(95), p99: rank(99), max: rank(100) };
 }
 
-/** Starts compute in the wanted resource mode and warms it up with a first request. */
-async function restartCompute(mode) {
+/**
+ * Starts compute in the wanted resource mode and warms it up with a first request. Lab 1 studies
+ * the pool inside compute, hence EXECUTION=local; `undefined` leaves the default of the stand.
+ */
+async function restartCompute(mode, execution = 'local') {
   compose(['up', '-d', '--wait', '--force-recreate', '--no-deps', 'compute'], {
     RESOURCE_MODE: mode,
+    ...(execution && { EXECUTION: execution }),
   });
   // connections kept open to the previous container are dead: retry until one answers
   for (let attempt = 1; ; attempt += 1) {
@@ -229,7 +233,7 @@ try {
   save('summary.json', `${JSON.stringify(summary, null, 2)}\n`);
   console.log(JSON.stringify(summary, null, 2));
 } finally {
-  await restartCompute('locked');
+  await restartCompute('locked', null);
   compose([
     ...['exec', '-T', 'postgres', 'psql', '-U', 'app', '-d', 'app', '-q', '-v', 'ON_ERROR_STOP=1'],
     '-c',
