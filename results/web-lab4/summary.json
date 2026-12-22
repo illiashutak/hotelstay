@@ -1,0 +1,89 @@
+{
+  "outcomes": {
+    "operations": 20,
+    "succeeded": 15,
+    "failed": 5,
+    "post_ms": {
+      "median": 2,
+      "max": 6
+    },
+    "finished_s": {
+      "min": 4.4,
+      "max": 40.4
+    },
+    "inconsistent": 0
+  },
+  "faults": [
+    {
+      "place": "publisher_before_send",
+      "status": "succeeded",
+      "took_s": 5.1,
+      "booking": "confirmed",
+      "effects": 1,
+      "notifications": "booking.confirmed",
+      "succeeded_events": 1,
+      "unpublished_events": 0,
+      "effects_while_publisher_was_down": 0,
+      "fault_hits": 1,
+      "gateway_final": 1,
+      "gateway_repeats": 0,
+      "deliveries": 1
+    },
+    {
+      "place": "publisher_before_send",
+      "status": "failed",
+      "took_s": 6.1,
+      "booking": "held",
+      "effects": 0,
+      "notifications": "prepayment.failed",
+      "succeeded_events": 0,
+      "unpublished_events": 0,
+      "effects_while_publisher_was_down": 0,
+      "fault_hits": 1,
+      "gateway_final": 1,
+      "gateway_repeats": 0,
+      "deliveries": 1
+    },
+    {
+      "place": "after_external_before_commit",
+      "status": "succeeded",
+      "took_s": 14,
+      "booking": "confirmed",
+      "effects": 1,
+      "notifications": "booking.confirmed",
+      "succeeded_events": 1,
+      "unpublished_events": 0,
+      "fault_hits": 1,
+      "gateway_final": 1,
+      "gateway_repeats": 1,
+      "deliveries": 2
+    },
+    {
+      "place": "after_external_before_commit",
+      "status": "failed",
+      "took_s": 13.5,
+      "booking": "held",
+      "effects": 0,
+      "notifications": "prepayment.failed",
+      "succeeded_events": 0,
+      "unpublished_events": 0,
+      "fault_hits": 1,
+      "gateway_final": 1,
+      "gateway_repeats": 1,
+      "deliveries": 2
+    }
+  ],
+  "gateway_down": {
+    "unavailable_s": 15,
+    "status_before_return": "running",
+    "status": "succeeded",
+    "took_s": 20.7,
+    "retries": 5,
+    "booking": "confirmed",
+    "effects": 1,
+    "notifications": "booking.confirmed",
+    "succeeded_events": 1,
+    "unpublished_events": 0
+  },
+  "keys_with_duplicate_effects": 0
+}
