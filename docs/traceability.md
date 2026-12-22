@@ -16,6 +16,10 @@
 | Web | О4.3 | `payments/prepayment-handler.ts`, `gateway.ts`, `backend/src/simulator/` | `make integration-test` | успіх, відмова, 503 і повтор; дві доставки — один ефект і одне сповіщення; після `expires_at` не підтверджує |
 | Web | О4.4 | `platform/faults.ts`, ті самі | `node experiments/web-lab4/run.mjs` | обидві відмови з успіхом і відхиленням: стани узгоджені, `keys_with_duplicate_effects=0` |
 | Web | О4.5 | `frontend/lib/operation.ts`, `frontend/app/prepayment.tsx` | `cd frontend && npm test`; браузер | пауза за `Retry-After`; у клієнті видно причину відмови й успіх |
+| Web | О5.1 | `notifications/gateway.ts`, `notifications.service.ts`, `migrations/008_ws_tickets.sql` | `make integration-test`; `node experiments/web-lab5/run.mjs` | квиток один раз і 30 с, чужий `Origin` — 403; вихід закриває свої з'єднання кодом 1008, чужа сесія лишається |
+| Web | О5.2 | `notifications/notify.ts`, `gateway.ts`, `payments/outbox-publisher.ts` | ті самі | два клієнти на різних шлюзах отримують кожну позицію один раз; повторна публікація не застосовується вдруге |
+| Web | О5.3 | `notifications/notifications.*`, `frontend/lib/feed.ts` | ті самі, `cd frontend && npm test` | сповіщення між підпискою й читанням межі — один раз; після зупинки `gateway-a` пропущене дочитано |
+| Web | О5.4 | `frontend/app/notifications.tsx`, `lib/feed.ts` | `cd frontend && npm test`; браузер | сповіщення з'являється без перезавантаження; історія й повторне підключення |
 | DPC | О1.1 | `backend/src/channels/channels.controller.ts`, `channel-store.ts`, `migrations/003_channel_bookings.sql` | `make integration-test` | 202 до оброблення; кожен прийнятий запит доходить до `done`, `rejected` або `failed` |
 | DPC | О1.2 | `backend/src/channels/bounded-queue.ts`, `experiments/dpc-lab1/` | `node experiments/dpc-lab1/run.mjs` | черга не довша за 50; 429 з `Retry-After`; p95 `/health` під перевантаженням 5,1 мс (межа 100) |
 | DPC | О1.3 | `backend/src/channels/channel-queue.ts` | `make integration-test` | рівно `WORKERS` обробників; приймання не чекає на повільний виклик |

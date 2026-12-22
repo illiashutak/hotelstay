@@ -322,6 +322,25 @@ flowchart TB
 [результати](results/dpc-lab2/summary.json)). На Apple M4 (n = 2·10⁸, 4 потоки): прискорення 2,64
 із суцільними відрізками та 3,19 із частинами по черзі.
 
+## Живі сповіщення (Web)
+
+Підключення: `POST /v1/ws-tickets` видає квиток на 30 с, потім `GET /v1/ws?ticket=` (напряму
+`ws://localhost:8091`, `ws://localhost:8092` або через nginx `ws://localhost:8080`). Шлюз приймає
+з'єднання лише з `Origin`, рівним `CLIENT_ORIGIN`, і з невикористаним квитком, інакше — 403.
+Вихід закриває з'єднання цієї сесії кодом 1008, зупинка шлюзу — 1012.
+
+Кожен шлюз читає тему `notifications` власною групою споживачів, тож отримує всі сповіщення й
+надсилає їх своїм з'єднанням потрібного користувача. Стрічка —
+`GET /v1/me/notifications?after=` і `GET /v1/me/notifications/head`; як клієнт поєднує її з
+каналом без пропусків і повторів — [docs/architecture.md](docs/architecture.md).
+
+Досліди — `node experiments/web-lab5/run.mjs`
+([умови й прогноз](experiments/web-lab5/README.md), [результати](results/web-lab5/summary.json)).
+
+Межі: запис у сокет не є підтвердженням отримання — пропущене клієнт дочитує зі стрічки; вихід
+закриває з'єднання не миттєво, а під час наступної перевірки (до 1 с); стрічка не скорочується,
+тому застарілого курсора не буває.
+
 ## 4. Структура репозиторію
 
 | Шлях | Призначення |
@@ -344,10 +363,11 @@ flowchart TB
 
 - Docker Engine 25+ і Docker Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64);
 - Node.js 24 LTS і `make` — для тестів і лінту на хості;
-- вільні порти 8000–8002, 8080, 8081, 8090, 5432, 9094.
+- вільні порти 8000–8002, 8080, 8081, 8090–8092, 5432, 9094.
 
 Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `publisher`, `worker`,
-`external-sim`, `compute`, два `executor`, PostgreSQL і Kafka; міграції та теми створюються самі):
+`gateway-a`, `gateway-b`, `external-sim`, `compute`, два `executor`, PostgreSQL і Kafka; міграції
+та теми створюються самі):
 
 ```bash
 cp .env.example .env
@@ -400,6 +420,7 @@ docker compose down
 | http://localhost:8001, http://localhost:8002 | `app-a`, `app-b` напряму |
 | http://localhost:8000 | DPC API (`compute`) |
 | http://localhost:8090 | симулятор платіжного шлюзу |
+| `ws://localhost:8091/v1/ws`, `ws://localhost:8092/v1/ws` | `gateway-a`, `gateway-b` напряму |
 | `localhost:5432` | PostgreSQL (`app` / `app`, база `app`) |
 | `localhost:9094` | Kafka з хоста |
 
@@ -435,6 +456,10 @@ docker compose down
 | Web О4.3. Обробник події | `payments/prepayment-handler.ts`, `backend/src/simulator/` | `make integration-test` |
 | Web О4.4. Відновлення після відмов | ті самі, `platform/faults.ts` | дослід ЛР4, `results/web-lab4/` |
 | Web О4.5. Клієнт операції | `frontend/lib/operation.ts`, `app/prepayment.tsx` | `cd frontend && npm test`; клієнт на :8081 |
+| Web О5.1. Авторизоване підключення | `backend/src/notifications/gateway.ts`, `migrations/008_ws_tickets.sql` | `make integration-test` |
+| Web О5.2. Доставка через два шлюзи | `notifications/notify.ts`, `gateway.ts`, `payments/outbox-publisher.ts` | `make integration-test`, дослід ЛР5 |
+| Web О5.3. Стрічка й відновлення | `notifications/notifications.*`, `frontend/lib/feed.ts` | дослід ЛР5, `results/web-lab5/` |
+| Web О5.4. Клієнт сповіщень | `frontend/app/notifications.tsx` | `cd frontend && npm test`; клієнт на :8081 |
 | DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
 | DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
 | DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |

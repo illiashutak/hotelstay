@@ -20,13 +20,19 @@ flowchart TD
   kafka --> worker[worker]
   worker -->|POST /charge| sim[external-sim · платіжний шлюз]
   worker --> pg
+  publisher -->|notifications| kafka
+  kafka --> gw[gateway-a, gateway-b · ROLE=gateway]
+  browser -->|/v1/ws| nginx
+  nginx --> gw
+  gw -->|квитки й сесії| pg
   migrate[migrate] -->|SQL-міграції| pg
 ```
 
 Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
 власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
 лише через nginx. Kafka несе задачі партнерського каналу (`channel-tasks`) від `compute` до
-виконавців і предметні події (`domain-events`) від `publisher` до `worker`; виконавці не мають
+виконавців, предметні події (`domain-events`) від `publisher` до `worker` і сповіщення
+(`notifications`) від `publisher` до обох шлюзів WebSocket; виконавці не мають
 доступу до бази й змінюють стан лише викликом приймача в `compute`.
 
 ## Дані
@@ -43,6 +49,7 @@ erDiagram
   app_user ||--o{ idempotency_key : "має"
   booking ||--o{ operation : "передоплата"
   app_user ||--o{ notification : "отримує"
+  session ||--o{ ws_ticket : "видає"
   room_night {
     text room_type_id PK
     date night PK
@@ -61,6 +68,12 @@ erDiagram
     bigint prepayment_minor
     text status
     int version
+    timestamptz expires_at
+  }
+  ws_ticket {
+    text ticket_hash PK
+    text session_hash FK
+    text user_id
     timestamptz expires_at
   }
   session {
@@ -188,6 +201,55 @@ sequenceDiagram
 `processed_message (handler, event_id)` пишеться тією ж транзакцією, що й наслідки. Позиції
 сповіщень користувача видає лічильник під блокуванням рядка, тому вони зростають у порядку
 фіксації.
+
+## Живі сповіщення
+
+<!-- diagram: notifications -->
+```mermaid
+%%{init: {'sequence': {'actorMargin': 10, 'width': 110, 'messageFontSize': 19, 'actorFontSize': 19}}}%%
+sequenceDiagram
+  participant C as Клієнт
+  participant A as API
+  participant P as PostgreSQL
+  participant U as publisher
+  participant G as шлюз
+  C->>A: POST ws-tickets
+  A-->>C: квиток, 30 с
+  C->>G: WebSocket з квитком
+  G->>P: забрати квиток
+  C->>A: межа й історія
+  A-->>C: сповіщення
+  Note over P: зміна стану,<br/>сповіщення й подія<br/>однією транзакцією
+  U->>P: нові події
+  U->>G: notifications<br/>(Kafka)
+  G-->>C: кадр наживо
+  G->>P: чи жива сесія
+```
+
+Сповіщення пише транзакція, яка змінює стан: рядок `notification` зі своєю позицією та подія
+`notification` в `outbox` (ключ — id користувача, `entity_version` — позиція). `publisher`
+надсилає такі події в тему `notifications`, решту — в `domain-events`.
+
+| `kind` | Коли | `payload` |
+|---|---|---|
+| `booking.confirmed` | шлюз прийняв передоплату | `booking_id`, `operation_id` |
+| `prepayment.failed` | передоплата не вдалася | `booking_id`, `operation_id`, `reason` |
+| `room_type.closed` | персонал закрив ночі наявного бронювання | `booking_id`, `room_type_id`, `from`, `to`, `suggested_room_type_id` |
+
+Кадр WebSocket і запис стрічки однакові: `{position, kind, payload, created_at}`. Повідомлення
+картки «номер готовий» з'явиться разом із призначенням номерів.
+
+**Сесія і з'єднання.** Квиток видається сесії, яка його просила (`ws_ticket.session_hash`, у базі
+лише SHA-256 квитка), і забирається одним `DELETE … RETURNING`, тому діє один раз. Шлюз пам'ятає
+для кожного з'єднання користувача та хеш сесії і щосекунди перевіряє, чи ці сесії ще існують.
+Вихід видаляє рядок сесії, тож з'єднання цієї сесії на обох шлюзах закриваються кодом 1008; так
+само закриваються з'єднання простроченої сесії. Невикористані квитки видаляються разом із сесією.
+
+**Порядок і відновлення.** Позицію видає лічильник користувача під блокуванням рядка до кінця
+транзакції, тому позиція `n` стає видимою не раніше за всі менші. Клієнт (`frontend/lib/feed.ts`)
+спершу підписується й накопичує кадри, потім читає межу та історію до неї, після чого застосовує
+накопичене; позицію, не більшу за вже застосовану, пропускає, а дірку дочитує зі стрічки. Після
+розриву підключається знову (пауза 0,5–8 с) і читає від останньої застосованої позиції.
 
 ## Повтор бронювання після втраченої відповіді
 
