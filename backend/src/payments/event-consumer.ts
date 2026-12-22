@@ -9,6 +9,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import type { Consumer, EachMessagePayload } from 'kafkajs';
+import { RoomAssignmentHandler } from '../bookings/room-assignment';
 import { APP_CONFIG, type AppConfig } from '../platform/config';
 import { JsonLogger } from '../platform/json-logger';
 import { createKafka } from '../platform/kafka';
@@ -22,6 +23,7 @@ export class EventConsumer implements OnApplicationBootstrap, BeforeApplicationS
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly handler: PrepaymentHandler,
+    private readonly rooms: RoomAssignmentHandler,
     private readonly logger: JsonLogger,
   ) {}
 
@@ -55,7 +57,9 @@ export class EventConsumer implements OnApplicationBootstrap, BeforeApplicationS
     const event = parseEvent(message.value);
     if (event) {
       this.logger.info('event.received', { event_id: event.id, type: event.type, partition });
-      await this.handler.handle(event, () => payload.heartbeat());
+      await (event.type === 'room.assigned'
+        ? this.rooms.handle(event)
+        : this.handler.handle(event, () => payload.heartbeat()));
     } else {
       this.logger.error(`not a domain event at ${topic}/${partition}/${message.offset}, skipped`);
     }

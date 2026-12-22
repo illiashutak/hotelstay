@@ -37,6 +37,8 @@ export interface Booking {
   prepayment_minor: number;
   currency: string;
   status: string;
+  /** Set when the allocator has given the booking a room. */
+  room_no?: number | null;
   expires_at: string | null;
 }
 

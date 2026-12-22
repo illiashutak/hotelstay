@@ -24,6 +24,12 @@ function describe(notification: Notification, roomTypes: Map<string, string>): s
   if (kind === 'prepayment.failed') {
     return `Передоплата бронювання ${text('booking_id')} не вдалася: ${text('reason')}.`;
   }
+  if (kind === 'room.ready') {
+    return (
+      `Номер ${String(payload['room_no'])} (${room('room_type_id')}) готовий до заселення ` +
+      `${text('check_in')}, бронювання ${text('booking_id')}.`
+    );
+  }
   if (kind === 'room_type.closed') {
     const offer = payload['suggested_room_type_id']
       ? ` Пропонуємо: ${room('suggested_room_type_id')}.`

@@ -298,6 +298,7 @@ export default function Page() {
                   <th>Ночей</th>
                   <th>Тип номера</th>
                   <th>Гість</th>
+                  <th>Номер</th>
                   <th>Сума</th>
                   <th>Стан</th>
                   <th />
@@ -313,6 +314,7 @@ export default function Page() {
                     <td>{booking.nights}</td>
                     <td>{roomTypeNames.get(booking.room_type_id) ?? booking.room_type_id}</td>
                     <td>{booking.guest_name}</td>
+                    <td>{booking.room_no ?? '—'}</td>
                     <td>{money(booking.total_minor, booking.currency)}</td>
                     <td>{STATUS[booking.status] ?? booking.status}</td>
                     <td>

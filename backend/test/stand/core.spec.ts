@@ -253,3 +253,62 @@ describe('analytics on the stand', () => {
     expect(own.map((each) => each.check_ins)).toEqual([2]);
   }, 90_000);
 });
+
+/** The joint scenario of both courses (1.10): partner channel, allocator, the guest's client. */
+describe('a partner booking reaches the guest', () => {
+  const dpc = {
+    Authorization: `Bearer ${process.env['API_TOKEN'] ?? 'dev-token'}`,
+    'Content-Type': 'application/json',
+  };
+
+  it('is confirmed by DPC, given a room by the allocator and shown by the Web', async () => {
+    const owner = (await (
+      await fetch(`${INSTANCES.compute}/v1/coordinator`, { headers: dpc })
+    ).json()) as { owner: string; generation: number };
+    expect(['coordinator-a', 'coordinator-b']).toContain(owner.owner);
+
+    const login = await fetch(`${NGINX}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: 'guest1', password: 'guest1-pass' }),
+    });
+    const { access_token: token } = (await login.json()) as { access_token: string };
+    const guest = { Authorization: `Bearer ${token}` };
+    const head = (await (
+      await fetch(`${NGINX}/v1/me/notifications/head`, { headers: guest })
+    ).json()) as { position: number };
+
+    const accepted = await fetch(`${INSTANCES.compute}/v1/channel-bookings`, {
+      method: 'POST',
+      headers: dpc,
+      body: JSON.stringify({
+        request_id: `joint-${randomUUID()}`,
+        room_type_id: 'rt-standard',
+        check_in: '2027-10-01',
+        nights: 2,
+        guest_id: 'u-guest1',
+      }),
+    });
+    expect(accepted.status).toBe(202);
+
+    type Feed = { items: { kind: string; payload: { booking_id: string; room_no: number } }[] };
+    let bookingId: string | null = null;
+    let room: Feed['items'][number] | undefined;
+    for (let attempt = 0; attempt < 200 && !room; attempt += 1) {
+      await sleep(100);
+      const request = (await (
+        await fetch(`${INSTANCES.compute}${accepted.headers.get('location')}`, { headers: dpc })
+      ).json()) as { booking_id: string | null };
+      bookingId = request.booking_id;
+      const feed = (await (
+        await fetch(`${NGINX}/v1/me/notifications?after=${head.position}`, { headers: guest })
+      ).json()) as Feed;
+      room = feed.items.find(
+        (each) => each.kind === 'room.ready' && each.payload.booking_id === bookingId,
+      );
+    }
+    expect(room?.payload.room_no).toBeGreaterThan(0);
+    const check = await fetch(`${INSTANCES.compute}/v1/history/check`, { headers: dpc });
+    expect(await check.json()).toMatchObject({ ok: true });
+  }, 40_000);
+});

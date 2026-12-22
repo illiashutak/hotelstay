@@ -16,6 +16,7 @@ export interface BookingRow extends Record<string, unknown> {
   version: number;
   created_at: Date;
   expires_at: Date | null;
+  room_no: number | null;
   cursor_time: string;
 }
 
@@ -25,7 +26,7 @@ export interface BookingRow extends Record<string, unknown> {
  */
 export const BOOKING_COLUMNS = `
   b.id, t.hotel_id, b.room_type_id, b.check_in, b.nights, b.guest_name, b.total_minor,
-  b.prepayment_minor, b.currency, b.version, b.created_at, b.expires_at,
+  b.prepayment_minor, b.currency, b.version, b.created_at, b.expires_at, b.room_no,
   CASE WHEN b.status = 'held' AND b.expires_at <= now() THEN 'expired' ELSE b.status END AS status,
   b.created_at::text AS cursor_time`;
 
@@ -42,6 +43,7 @@ export function toBooking(row: BookingRow) {
     currency: row.currency,
     status: row.status,
     version: row.version,
+    room_no: row.room_no,
     created_at: row.created_at.toISOString(),
     expires_at: row.status === 'held' ? (row.expires_at?.toISOString() ?? null) : null,
   };
