@@ -5,7 +5,7 @@
 
 | Каркас | Коміт | Імпортовані файли |
 |---|---|---|
-| https://github.com/a-kovt/web-interactions-course | `49fc428` | `.gitattributes`, `configs/nginx/nginx.conf`, `configs/migrate/migrate.sh`, `contracts/web.openapi.yaml`, `checks.yaml`, `tools/rolling-update.sh`, `tools/evil-origin/index.html` |
+| https://github.com/a-kovt/web-interactions-course | `49fc428` | `.gitattributes`, `configs/nginx/nginx.conf`, `configs/migrate/migrate.sh`, `contracts/web.openapi.yaml`, `checks.yaml`, `tools/rolling-update.sh`, `tools/evil-origin/index.html`, `tools/external-sim/app.py` (перенесено на TypeScript у `backend/src/simulator/`) |
 | https://github.com/a-kovt/distributed-parallel-computing-course | `527d718` | `configs/kafka/topics.sh`, `configs/spark/spark-defaults.conf`, `contracts/dpc.openapi.yaml`, `analytics/runner.py`, `analytics/Dockerfile`, `analytics/fetch_kafka_jars.py`, `analytics/requirements.txt` |
 
 ## Ліцензія каркасів

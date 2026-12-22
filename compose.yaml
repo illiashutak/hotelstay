@@ -121,6 +121,62 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # sends the events of the outbox to the broker; the API never does
+  publisher:
+    <<: *backend
+    environment:
+      ROLE: publisher
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: kafka:9092
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+      FAULTS: 'on'
+    volumes:
+      - faults:/faults
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  # handles the events: calls the payment gateway and commits the outcome
+  worker:
+    <<: *backend
+    environment:
+      ROLE: worker
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: kafka:9092
+      GATEWAY_URL: http://external-sim:8000
+      WORKERS: ${WORKERS:-4}
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+      FAULTS: 'on'
+    volumes:
+      - faults:/faults
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+      external-sim:
+        condition: service_healthy
+
+  # the payment gateway of the topic card
+  external-sim:
+    <<: *backend
+    environment:
+      ROLE: simulator
+      INSTANCE: external-sim
+      SIM_DELAY_MS: ${SIM_DELAY_MS:-2000-8000}
+      SIM_REJECT_SHARE: ${SIM_REJECT_SHARE:-0.2}
+      SIM_ERROR_SHARE: ${SIM_ERROR_SHARE:-0.05}
+      SIM_SEED: ${SIM_SEED:-}
+      SIM_STATE_FILE: /data/state.jsonl
+    # results by key survive a restart, so a repeat never charges twice
+    volumes:
+      - simdata:/data
+    ports:
+      - "127.0.0.1:${SIM_PORT:-8090}:8000"
+    depends_on: {}
+
   postgres:
     image: postgres:17.11
     profiles: [core]
@@ -160,8 +216,9 @@ services:
     command: [sh, /kafka/topics.sh]
     environment:
       BOOTSTRAP: kafka:9092
-      # one partition per task that may be unfinished at once
-      TOPICS: channel-tasks:8
+      # tasks: one partition per task that may be unfinished at once;
+      # events: one per consumer of the worker
+      TOPICS: channel-tasks:8 domain-events:4
     volumes:
       - ./configs/kafka:/kafka:ro
     depends_on:
@@ -204,3 +261,4 @@ volumes:
   pgdata:
   kafkadata:
   faults:
+  simdata:

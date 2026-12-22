@@ -1,0 +1,8 @@
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../platform/database';
+import { EventConsumer } from './event-consumer';
+import { Gateway } from './gateway';
+import { PrepaymentHandler } from './prepayment-handler';
+
+@Module({ imports: [DatabaseModule], providers: [Gateway, PrepaymentHandler, EventConsumer] })
+export class WorkerModule {}

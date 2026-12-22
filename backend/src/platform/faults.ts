@@ -4,6 +4,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from './config';
 import { JsonLogger } from './json-logger';
 
+export type FaultPlace =
+  | 'after_commit_before_response'
+  | 'after_effect_before_ack'
+  | 'publisher_before_send'
+  | 'after_external_before_commit';
+
 /**
  * Controlled failures of the course: with FAULTS=on and the file /faults/<place> present the
  * process takes the file and dies at once, without graceful shutdown. Removing the file is one
@@ -16,7 +22,7 @@ export class Faults {
     private readonly logger: JsonLogger,
   ) {}
 
-  hit(place: 'after_commit_before_response' | 'after_effect_before_ack'): void {
+  hit(place: FaultPlace): void {
     if (!this.config.faults) {
       return;
     }

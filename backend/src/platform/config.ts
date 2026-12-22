@@ -1,6 +1,6 @@
 import { hostname } from 'node:os';
 
-export const ROLES = ['api', 'compute', 'executor'] as const;
+export const ROLES = ['api', 'compute', 'executor', 'publisher', 'worker', 'simulator'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface AppConfig {
@@ -8,7 +8,7 @@ export interface AppConfig {
   /** Name of this process in logs and in GET /health. */
   instance: string;
   port: number;
-  /** Required by the api and compute roles. */
+  /** Required by every role that keeps state: all but executor and simulator. */
   databaseUrl: string;
   /** How long an unpaid booking keeps its rooms. */
   holdTtlSeconds: number;
@@ -38,9 +38,32 @@ export interface AppConfig {
   executorsGroup: string;
   /** Where the executors send the effect. */
   computeUrl: string;
+  /** The topic of the outbox events and the group of the handler of prepayments. */
+  eventsTopic: string;
+  workerGroup: string;
+  /** Pause of the publisher when the outbox is empty. */
+  outboxPollMs: number;
+  /** The payment gateway and the longest wait for one answer of it. */
+  gatewayUrl: string;
+  gatewayTimeoutMs: number;
+  simulator: SimulatorSettings;
   /** Duration of the simulated confirmation in the sales channel. */
   slowCallMinMs: number;
   slowCallMaxMs: number;
+}
+
+/** Behaviour of the payment gateway simulator (role simulator). */
+export interface SimulatorSettings {
+  delayMinMs: number;
+  delayMaxMs: number;
+  /** Share of final refusals and of temporary 503 answers. */
+  rejectShare: number;
+  errorShare: number;
+  rejectReasons: string[];
+  /** Makes outcomes and delays reproducible; empty means random. */
+  seed: string;
+  /** Final results survive a restart when set. */
+  stateFile: string;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -59,11 +82,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`PORT must be a port number, got '${env['PORT'] ?? ''}'`);
   }
   const databaseUrl = env['DATABASE_URL'] ?? '';
-  if (!databaseUrl && role !== 'executor') {
+  if (!databaseUrl && role !== 'executor' && role !== 'simulator') {
     throw new Error(`DATABASE_URL is required by the ${role} role`);
   }
   const apiToken = env['API_TOKEN'] ?? '';
-  if (role !== 'api' && !apiToken) {
+  if ((role === 'compute' || role === 'executor') && !apiToken) {
     throw new Error(`API_TOKEN is required by the ${role} role`);
   }
   const execution = env['EXECUTION'] || 'local';
@@ -71,13 +94,27 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`EXECUTION must be local or tasks, got '${execution}'`);
   }
   const kafkaBootstrap = env['KAFKA_BOOTSTRAP'] ?? '';
-  if (!kafkaBootstrap && (role === 'executor' || (role === 'compute' && execution === 'tasks'))) {
+  const usesKafka =
+    ['executor', 'publisher', 'worker'].includes(role) ||
+    (role === 'compute' && execution === 'tasks');
+  if (!kafkaBootstrap && usesKafka) {
     throw new Error(`KAFKA_BOOTSTRAP is required by the ${role} role`);
   }
   const computeUrl = env['COMPUTE_URL'] ?? '';
   if (role === 'executor' && !computeUrl) {
     throw new Error('COMPUTE_URL is required by the executor role');
   }
+  const gatewayUrl = env['GATEWAY_URL'] ?? '';
+  if (role === 'worker' && !gatewayUrl) {
+    throw new Error('GATEWAY_URL is required by the worker role');
+  }
+  const share = (name: string, fallback: number) => {
+    const value = Number(env[name] || fallback);
+    if (!(value >= 0 && value <= 1)) {
+      throw new Error(`${name} must be a number from 0 to 1, got '${env[name] ?? ''}'`);
+    }
+    return value;
+  };
   const integer = (name: string, fallback: number, min: number) => {
     const value = Number(env[name] || fallback);
     if (!Number.isInteger(value) || value < min) {
@@ -90,6 +127,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`RESOURCE_MODE must be locked or unsafe, got '${resourceMode}'`);
   }
   const slowCallMinMs = integer('SLOW_CALL_MIN_MS', 200, 0);
+  const delay = /^([0-9]+)(?:-([0-9]+))?$/.exec(env['SIM_DELAY_MS'] || '2000-8000');
+  const [delayMinMs, delayMaxMs] = [Number(delay?.[1]), Number(delay?.[2] ?? delay?.[1])];
+  if (!(delayMaxMs >= delayMinMs)) {
+    throw new Error(`SIM_DELAY_MS must be like 500 or 2000-8000, got '${env['SIM_DELAY_MS']}'`);
+  }
   return {
     role,
     port,
@@ -113,6 +155,22 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     tasksTopic: env['TASKS_TOPIC'] || 'channel-tasks',
     executorsGroup: env['EXECUTORS_GROUP'] || 'channel-executors',
     computeUrl,
+    eventsTopic: env['EVENTS_TOPIC'] || 'domain-events',
+    workerGroup: env['WORKER_GROUP'] || 'worker',
+    outboxPollMs: integer('OUTBOX_POLL_MS', 500, 10),
+    gatewayUrl,
+    gatewayTimeoutMs: integer('GATEWAY_TIMEOUT_MS', 10_000, 100),
+    simulator: {
+      delayMinMs,
+      delayMaxMs,
+      rejectShare: share('SIM_REJECT_SHARE', 0.2),
+      errorShare: share('SIM_ERROR_SHARE', 0.05),
+      rejectReasons: (env['SIM_REJECT_REASONS'] || 'відхилено банком|недостатньо коштів')
+        .split('|')
+        .filter(Boolean),
+      seed: env['SIM_SEED'] ?? '',
+      stateFile: env['SIM_STATE_FILE'] ?? '',
+    },
     slowCallMinMs,
     slowCallMaxMs: integer('SLOW_CALL_MAX_MS', 900, slowCallMinMs),
   };
