@@ -398,11 +398,51 @@ docker compose exec stream touch /faults/stream_after_write
 `node experiments/dpc-lab5/run.mjs` ([умови й прогноз](experiments/dpc-lab5/README.md),
 [результати](results/dpc-lab5/summary.json)).
 
+## Розподільник номерів (DPC)
+
+Підтверджені бронювання сайту й каналів отримують номер кімнати. Призначає його один із двох
+процесів `coordinator-a`, `coordinator-b` — власник ролі.
+
+- **Оренда.** Ключ `/roles/assigner` в etcd створюється транзакцією лише коли його немає й
+  прив'язаний до оренди з TTL `LEASE_TTL_S` = 5 с; власник продовжує її кожні 1,7 с. Покоління —
+  ревізія створення ключа, тож кожен новий власник має більше. `GET /v1/coordinator` повертає
+  власника й покоління. Зупинка за `SIGTERM` відкликає оренду одразу.
+- **Ресурс.** Таблиця `room_assignment` у `compute`. Новий власник реєструє покоління
+  (`POST /v1/allocation/generations`), кожен запис (`POST /v1/allocation/assignments`) несе
+  власника й покоління. Ресурс перевіряє їх у тій самій транзакції, що змінює призначення й
+  пише `operation_history`; застаріле або незареєстроване покоління — 409.
+- **Інваріант.** Один номер — одне бронювання на ніч. Унікального обмеження на це в базі
+  навмисно немає: його тримає єдиний чинний власник, і саме це перевіряє дослід.
+- **Перевірка однією командою:**
+
+```bash
+curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
+```
+
+- **План.** Раніші заїзди першими, найменший вільний номер. Якщо жоден номер не вільний усі
+  ночі бронювання (ночей вистачає, але в різних номерах), воно лишається без номера: гостей між
+  номерами розподільник не переселяє.
+- **Web.** Призначення — подія `room.assigned`; `worker` застосовує її один раз за
+  `assignment_id`: записує `booking.room_no`, публікує `room.ready` і надсилає гостю сповіщення.
+  Партнерський запит може нести `guest_id` — тоді про номер дізнається й гість каналу.
+
+Досліди — `node experiments/dpc-lab6/run.mjs`
+([умови й прогноз](experiments/dpc-lab6/README.md), [результати](results/dpc-lab6/summary.json)).
+`FENCING=off` прибирає перевірку покоління лише для досліду.
+
+## Спільна тема двох курсів
+
+Наскрізний сценарій «канал → номер призначено → гість бачить у клієнті»: `POST
+/v1/channel-bookings` з `guest_id` (DPC приймає й підтверджує, ночі — з тієї самої `room_night`,
+що й сайт) → координатор призначає номер → `worker` (Web) сповіщає гостя → клієнт показує
+сповіщення наживо. Перевіряє тест стенда `a partner booking reaches the guest`
+(`backend/test/stand/core.spec.ts`).
+
 ## 4. Структура репозиторію
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/payments`, `src/notifications`, `src/analytics`, `src/simulator`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/payments`, `src/notifications`, `src/analytics`, `src/allocation`, `src/simulator`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
 | `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
@@ -421,11 +461,12 @@ docker compose exec stream touch /faults/stream_after_write
 - Docker Engine 25+ і Docker Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64), не
   менше 6 ГБ пам'яті для Docker (із кластером Spark);
 - Node.js 24 LTS і `make` — для тестів і лінту на хості;
-- вільні порти 8000–8002, 8080, 8081, 8090–8092, 5432, 9094.
+- вільні порти 2379, 8000–8002, 8080, 8081, 8090–8092, 5432, 9094.
 
 Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `publisher`, `worker`,
 `gateway-a`, `gateway-b`, `external-sim`, `compute`, два `executor`, `spark-master`,
-два `spark-worker`, `spark-runner`, `stream`, PostgreSQL і Kafka; міграції та теми створюються
+два `spark-worker`, `spark-runner`, `stream`, `etcd`, `coordinator-a`, `coordinator-b`,
+PostgreSQL і Kafka; міграції та теми створюються
 самі):
 
 ```bash
@@ -466,6 +507,9 @@ make reports
 make reports LAB=web-1
 ```
 
+Покоління ролі — ревізії etcd, тому його дані лежать у томі `etcd`. Якщо видалити лише цей
+том, а базу лишити, ресурс відхилятиме нові покоління, менші за зареєстроване.
+
 Зупинка (`docker compose down -v` також видаляє дані бази):
 
 ```bash
@@ -482,12 +526,13 @@ docker compose down
 | `ws://localhost:8091/v1/ws`, `ws://localhost:8092/v1/ws` | `gateway-a`, `gateway-b` напряму |
 | `localhost:5432` | PostgreSQL (`app` / `app`, база `app`) |
 | `localhost:9094` | Kafka з хоста |
+| `localhost:2379` | etcd |
 
 Порти змінюються в `.env`. Тоді виправте адреси в `checks.yaml`, а тестам стенда передайте
 `NGINX_URL`, `APP_A_URL`, `APP_B_URL`, `COMPUTE_URL`, `DATABASE_URL`, `TEST_KAFKA`.
 
 Параметри `.env` і типові значення — у [.env.example](.env.example); для DPC: `QUEUE_CAPACITY`
-(50), `WORKERS` (4), `EXECUTION` (`tasks`), `IN_FLIGHT_LIMIT` (8), `RESOURCE_MODE` (`locked`).
+(50), `WORKERS` (4), `EXECUTION` (`tasks`), `IN_FLIGHT_LIMIT` (8), `RESOURCE_MODE` (`locked`), `LEASE_TTL_S` (5), `FENCING` (`on`).
 
 Міграції застосовуються під час запуску; стан — [migrations/README.md](migrations/README.md).
 
@@ -542,6 +587,9 @@ docker compose down
 | DPC О5.3. Вплив запізнення | ті самі | дослід ЛР5, `results/dpc-lab5/` |
 | DPC О5.4. Відновлення | `stream.py`, `migrations/009_panel_windows.sql` | дослід ЛР5 |
 | DPC О5.5. Порівняння з пакетним | `backend/src/analytics/windows.ts` | `make integration-test`, дослід ЛР5 |
+| DPC О6.1. Оренда ролі | `backend/src/allocation/coordinator.service.ts` | дослід ЛР6, `results/dpc-lab6/` |
+| DPC О6.2. Перевірка покоління | `allocation/allocation.service.ts`, `migrations/010_room_assignments.sql` | `make integration-test` |
+| DPC О6.3. Старий власник | ті самі | дослід ЛР6 |
 
 ## 7. Відмінності від каркасів
 
@@ -551,6 +599,8 @@ docker compose down
   як ESM, і Jest запускає її тільки з експериментальним прапорцем Node.
 - Замість кластера Ray — Kafka та копії сервісу `executor`: задачі Ray пишуться лише на Python
   або Java, а сервіс — TypeScript. Відповідність механізмів — у розділі про чергу каналів.
+- Координатор — роль того самого бекенду на TypeScript (клієнт `etcd3`) замість заготовки на
+  Python; він не спостерігає за ключем, а перевіряє його кожні 500 мс.
 - Симулятор зовнішньої системи переписано на TypeScript; маршрут `/charge` з картки.
 - Опису подій AsyncAPI немає: це додатковий пункт Д4.2; події перелічено в
   [docs/architecture.md](docs/architecture.md).

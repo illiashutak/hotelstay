@@ -17,8 +17,13 @@ web:
 dpc:
   openapi: contracts/dpc.openapi.yaml
   base: http://localhost:8000
-  items: [О1.5, О2.2, О3.2, О4.1, О4.4, О4.5, О5.1, О5.3]
-  services: { api: compute, spark-worker-1: spark-worker-1, stream: stream }
+  items: [О1.5, О2.2, О3.2, О4.1, О4.4, О4.5, О5.1, О5.3, О6.3]
+  services:
+    api: compute
+    spark-worker-1: spark-worker-1
+    stream: stream
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
   resource: { path: /v1/room-night/rt-standard, ok_field: invariant_ok }
   metrics: [queue_length, in_flight, rejected]
   # lab 2: relative tolerance, n for speed-up, modes of the shared sum
@@ -37,3 +42,11 @@ dpc:
     field: windows
     keys: [hotel_id, window_start]
     ignore_fields: [batch_id, written_at]
+  # lab 6: owner value -> service, lease TTL, history check route
+  coordinators:
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
+  lease_ttl_s: 5
+  history:
+    check: /v1/history/check
+    ok_field: ok

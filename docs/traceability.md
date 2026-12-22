@@ -51,3 +51,7 @@
 | DPC | О5.3 | ті самі | `node experiments/dpc-lab5/run.mjs` | за 30 хв відкинуто 1 подію (старий повтор), за 5 хв — 3, з них 2 заселення; вікно з'являється раніше |
 | DPC | О5.4 | `stream.py`, `009_panel_windows.sql` | той самий | пакет записано двічі, 6 рядків на 6 ключів, результат як без відмов |
 | DPC | О5.5 | `backend/src/analytics/windows.ts` | той самий, `make integration-test` | за 30 хв `/v1/panel` = `/v1/panel/batch` |
+| DPC | О6.1 | `backend/src/allocation/coordinator.service.ts`, `etcd.ts` | `node experiments/dpc-lab6/run.mjs` | після `kill` 4,9–5,5 с, після `stop` 0,85–0,96 с (від запуску команди до реєстрації нового покоління) |
+| DPC | О6.2 | `allocation.service.ts`, `010_room_assignments.sql` | `make integration-test` | менше, чуже й незареєстроване покоління — 409 із записом в історії |
+| DPC | О6.3 | ті самі | `node experiments/dpc-lab6/run.mjs` | із захистом `ok: true`; без нього два бронювання в номері 1, `ok: false` |
+| обидва | 1.10 | `bookings/room-assignment.ts` | `npm run test:stand` | бронювання каналу отримує номер, гість — сповіщення |
