@@ -6,6 +6,7 @@ import { APP_CONFIG, type AppConfig } from '../platform/config';
 import { Database, type Queryable } from '../platform/database';
 import { Faults } from '../platform/faults';
 import { JsonLogger } from '../platform/json-logger';
+import { appendEvent } from '../platform/outbox';
 import { problem } from '../platform/problem';
 import { type Booking, BOOKING_COLUMNS, type BookingRow, toBooking } from './booking';
 import type { CreateBooking } from './booking-input';
@@ -93,7 +94,8 @@ export class BookingsService {
         ],
       );
       const [id] = rows.map((row) => row.id);
-      return toBooking(await this.row(client, user, id as string));
+      await appendEvent(client, { type: 'booking.created', entityId: id!, entityVersion: 1 });
+      return toBooking(await this.row(client, user, id!));
     } catch (error) {
       if (error instanceof InventoryError) {
         throw error.reason === 'sold_out'
@@ -166,6 +168,11 @@ export class BookingsService {
       await releaseStays(client, roomTypeId, [
         { checkIn: booking.check_in, nights: booking.nights },
       ]);
+      await appendEvent(client, {
+        type: 'booking.cancelled',
+        entityId: id,
+        entityVersion: booking.version + 1,
+      });
       return toBooking(await this.row(client, user, id));
     });
   }

@@ -354,6 +354,79 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/bookings/{id}/prepayments:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [bookings]
+      operationId: createPrepayment
+      summary: Передоплатити першу ніч (довга операція)
+      description: |
+        Створює операцію та вихідну подію `prepayment.requested` в одній транзакції; платіжний
+        шлюз викликає окремий процес. Бронювання стає `confirmed`, лише коли шлюз прийняв
+        платіж до `expires_at`. Повтор із тим самим `Idempotency-Key` повертає ту саму
+        операцію. Нову передоплату можна почати тільки після невдалої.
+      x-course: long-operation
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+            examples:
+              normal:
+                value: {}
+      responses:
+        '202':
+          description: Операцію прийнято
+          headers:
+            Location:
+              description: /v1/operations/{op}
+              schema: { type: string }
+            Retry-After:
+              description: Коли варто запитати стан, секунди
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Operation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Бронювання не чекає передоплати, передоплата вже триває чи виконана, або запит із цим
+            ключем ще обробляється
+          headers:
+            Retry-After:
+              description: Лише коли запит із цим ключем ще обробляється
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/operations/{op}:
+    get:
+      tags: [bookings]
+      operationId: getOperation
+      summary: Стан своєї довгої операції (чужа — 404)
+      parameters:
+        - name: op
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Стан операції
+          headers:
+            Retry-After:
+              description: Лише поки операція не завершена, секунди
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Operation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     bearerAuth:
@@ -413,6 +486,19 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    Operation:
+      type: object
+      required: [id, status, version, result]
+      properties:
+        id: { type: string }
+        booking_id: { type: string }
+        status: { type: string, enum: [pending, running, succeeded, failed] }
+        version: { type: integer, minimum: 1 }
+        result:
+          description: |
+            null, поки операція не завершена; далі платіж (`effect_id`, `amount_minor`,
+            `currency`) або причина невдачі (`reason`; `refund_required`, якщо шлюз уже взяв гроші)
+          type: [object, 'null']
     Problem:
       type: object
       required: [type, title, status]

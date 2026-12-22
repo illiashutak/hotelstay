@@ -240,6 +240,7 @@ describe('bookings on PostgreSQL', () => {
 
     it('pages through own bookings, newest first, also when times are equal', async () => {
       const room = await api.roomType(10);
+      await api.db.query('DELETE FROM operation');
       await api.db.query('DELETE FROM booking');
       for (let i = 0; i < 7; i += 1) {
         await create(room);
@@ -326,8 +327,10 @@ describe('bookings on PostgreSQL', () => {
   it('has checked a response of every operation of the contract', () => {
     // GET /health is checked by the stand tests and the unit tests
     // the routes of login and access are checked by access.spec.ts
+    // the prepayment and its operation are checked by prepayments.spec.ts
+    const elsewhere = ['createPrepayment', 'getOperation', 'getHealth', 'getMe', 'login', 'logout'];
     expect(contract.uncovered().sort()).toEqual(
-      ['closeRoomType', 'getHealth', 'getMe', 'login', 'logout', 'updateBooking'].sort(),
+      ['closeRoomType', 'updateBooking', ...elsewhere].sort(),
     );
   });
 });
