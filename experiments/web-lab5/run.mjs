@@ -121,7 +121,9 @@ async function delivery(guest, watchers, stranger, count) {
     await guest.api.prepay(booking.id, randomUUID());
     bookings.push(booking.id);
   }
-  const mine = (state) => state.applied.filter((n) => bookings.includes(n.payload.booking_id));
+  // the outcome of each prepayment; "room ready" of the allocator may follow and is not counted
+  const mine = (state) =>
+    state.applied.filter((n) => n.kind !== 'room.ready' && bookings.includes(n.payload.booking_id));
   await until(() => watchers.every((w) => mine(w).length === count), 'all notifications', 120);
   await sleep(500);
   const rows = watchers.flatMap((watcher) =>
