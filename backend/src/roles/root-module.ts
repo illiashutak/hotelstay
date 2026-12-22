@@ -3,6 +3,7 @@ import type { AppConfig, Role } from '../platform/config';
 import { ApiModule } from './api.module';
 import { ComputeModule } from './compute.module';
 import { ExecutorRoleModule } from './executor.module';
+import { GatewayRoleModule } from './gateway.module';
 import { PublisherRoleModule } from './publisher.module';
 import { SimulatorRoleModule } from './simulator.module';
 import { WorkerRoleModule } from './worker.module';
@@ -14,6 +15,7 @@ const MODULES: Record<Role, (config: AppConfig) => DynamicModule> = {
   publisher: (config) => PublisherRoleModule.register(config),
   worker: (config) => WorkerRoleModule.register(config),
   simulator: (config) => SimulatorRoleModule.register(config),
+  gateway: (config) => GatewayRoleModule.register(config),
 };
 
 export function rootModule(config: AppConfig): DynamicModule {

@@ -377,6 +377,7 @@ describe('prepayment as a long operation', () => {
     const env = {
       KAFKA_BOOTSTRAP: BROKER,
       EVENTS_TOPIC: topic,
+      NOTIFICATIONS_TOPIC: `${topic}-users`,
       WORKER_GROUP: `test-worker-${run}`,
       OUTBOX_POLL_MS: '50',
     };
@@ -387,7 +388,10 @@ describe('prepayment as a long operation', () => {
     beforeAll(async () => {
       admin = new Kafka({ brokers: [BROKER], logLevel: logLevel.NOTHING }).admin();
       await admin.connect();
-      await admin.createTopics({ topics: [{ topic, numPartitions: 2 }], waitForLeaders: true });
+      await admin.createTopics({
+        topics: [{ topic, numPartitions: 2 }, { topic: `${topic}-users` }],
+        waitForLeaders: true,
+      });
       worker = await startApp({
         ...env,
         ROLE: 'worker',
@@ -400,7 +404,7 @@ describe('prepayment as a long operation', () => {
     afterAll(async () => {
       await publisher.close();
       await worker.close();
-      await admin.deleteTopics({ topics: [topic] });
+      await admin.deleteTopics({ topics: [topic, `${topic}-users`] });
       await admin.disconnect();
     });
 

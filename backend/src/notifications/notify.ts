@@ -3,6 +3,7 @@
  * user is locked until the commit, so positions appear in order and without gaps.
  */
 import type { PoolClient } from 'pg';
+import { appendEvent } from '../platform/outbox';
 
 export async function notify(
   client: PoolClient,
@@ -16,8 +17,16 @@ export async function notify(
      RETURNING last_position`,
     [userId],
   );
+  const position = rows[0]!.last_position;
   await client.query(
     'INSERT INTO notification (user_id, position, type, data) VALUES ($1, $2, $3, $4)',
-    [userId, rows[0]!.last_position, type, JSON.stringify(data)],
+    [userId, position, type, JSON.stringify(data)],
   );
+  // carried to the gateways by the publisher; its time is the time of this transaction too
+  await appendEvent(client, {
+    type: 'notification',
+    entityId: userId,
+    entityVersion: Number(position),
+    data: { kind: type, payload: data },
+  });
 }

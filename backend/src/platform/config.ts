@@ -1,6 +1,14 @@
 import { hostname } from 'node:os';
 
-export const ROLES = ['api', 'compute', 'executor', 'publisher', 'worker', 'simulator'] as const;
+export const ROLES = [
+  'api',
+  'compute',
+  'executor',
+  'publisher',
+  'worker',
+  'simulator',
+  'gateway',
+] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface AppConfig {
@@ -40,6 +48,8 @@ export interface AppConfig {
   computeUrl: string;
   /** The topic of the outbox events and the group of the handler of prepayments. */
   eventsTopic: string;
+  /** Notifications for the gateways; every gateway reads all of it. */
+  notificationsTopic: string;
   workerGroup: string;
   /** Pause of the publisher when the outbox is empty. */
   outboxPollMs: number;
@@ -95,7 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   }
   const kafkaBootstrap = env['KAFKA_BOOTSTRAP'] ?? '';
   const usesKafka =
-    ['executor', 'publisher', 'worker'].includes(role) ||
+    ['executor', 'publisher', 'worker', 'gateway'].includes(role) ||
     (role === 'compute' && execution === 'tasks');
   if (!kafkaBootstrap && usesKafka) {
     throw new Error(`KAFKA_BOOTSTRAP is required by the ${role} role`);
@@ -156,6 +166,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     executorsGroup: env['EXECUTORS_GROUP'] || 'channel-executors',
     computeUrl,
     eventsTopic: env['EVENTS_TOPIC'] || 'domain-events',
+    notificationsTopic: env['NOTIFICATIONS_TOPIC'] || 'notifications',
     workerGroup: env['WORKER_GROUP'] || 'worker',
     outboxPollMs: integer('OUTBOX_POLL_MS', 500, 10),
     gatewayUrl,

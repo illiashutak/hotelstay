@@ -36,6 +36,10 @@ services:
         condition: service_healthy
       app-b:
         condition: service_healthy
+      gateway-a:
+        condition: service_healthy
+      gateway-b:
+        condition: service_healthy
     restart: unless-stopped
 
   app-a:
@@ -159,6 +163,41 @@ services:
       external-sim:
         condition: service_healthy
 
+  # WebSocket gateways of the notifications; each reads all of them (lab 5)
+  gateway-a:
+    <<: *backend
+    environment:
+      ROLE: gateway
+      INSTANCE: gateway-a
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: kafka:9092
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+    ports:
+      - "127.0.0.1:${GATEWAY_A_PORT:-8091}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  gateway-b:
+    <<: *backend
+    environment:
+      ROLE: gateway
+      INSTANCE: gateway-b
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: kafka:9092
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
+      NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
+    ports:
+      - "127.0.0.1:${GATEWAY_B_PORT:-8092}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
   # the payment gateway of the topic card
   external-sim:
     <<: *backend
@@ -218,7 +257,7 @@ services:
       BOOTSTRAP: kafka:9092
       # tasks: one partition per task that may be unfinished at once;
       # events: one per consumer of the worker
-      TOPICS: channel-tasks:8 domain-events:4
+      TOPICS: channel-tasks:8 domain-events:4 notifications:1
     volumes:
       - ./configs/kafka:/kafka:ro
     depends_on:

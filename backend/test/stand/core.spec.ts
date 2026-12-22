@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from 'pg';
+import { WebSocket } from 'ws';
 
 const NGINX = process.env['NGINX_URL'] ?? 'http://localhost:8080';
 const INSTANCES = {
@@ -91,6 +92,61 @@ describe('booking through nginx', () => {
     const cancelled = await fetch(`${url}/cancel`, { method: 'POST', headers });
     expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
   });
+});
+
+describe('notifications on the stand', () => {
+  const origin = process.env['CLIENT_ORIGIN'] ?? 'http://localhost:8081';
+  const gateway = process.env['GATEWAY_B_URL'] ?? 'http://localhost:8092';
+
+  it('reach two clients of a user through nginx and a gateway', async () => {
+    const login = await fetch(`${NGINX}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: 'guest1', password: 'guest1-pass' }),
+    });
+    const { access_token: token } = (await login.json()) as { access_token: string };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const post = async (path: string, body: object) => {
+      const response = await fetch(`${NGINX}${path}`, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify(body),
+      });
+      return (await response.json()) as { id: string; ticket: string };
+    };
+
+    const listen = async (base: string) => {
+      const { ticket } = await post('/v1/ws-tickets', {});
+      const url = `${base.replace('http', 'ws')}/v1/ws?ticket=${ticket}`;
+      const socket = new WebSocket(url, { origin });
+      const bookings: string[] = [];
+      socket.on('message', (data: Buffer) => {
+        const frame = JSON.parse(data.toString()) as { payload: { booking_id: string } };
+        bookings.push(frame.payload.booking_id);
+      });
+      await new Promise((resolve, reject) => {
+        socket.on('open', resolve);
+        socket.on('error', reject);
+      });
+      return { socket, bookings };
+    };
+    const clients = [await listen(NGINX), await listen(gateway)];
+
+    // accepted or refused by the payment gateway, the guest is told either way
+    const booking = await post('/v1/bookings', {
+      room_type_id: 'rt-standard',
+      check_in: '2027-06-01',
+      nights: 1,
+    });
+    await post(`/v1/bookings/${booking.id}/prepayments`, {});
+    const told = () => clients.every((each) => each.bookings.includes(booking.id));
+    for (let attempt = 0; attempt < 300 && !told(); attempt += 1) {
+      await sleep(100);
+    }
+    expect(told()).toBe(true);
+    await post(`/v1/bookings/${booking.id}/cancel`, {});
+    clients.forEach((each) => each.socket.close());
+  }, 40_000);
 });
 
 describe('channel booking on compute', () => {

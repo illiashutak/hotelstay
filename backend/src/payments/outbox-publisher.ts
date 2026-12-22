@@ -61,9 +61,15 @@ export class OutboxPublisher implements OnApplicationBootstrap, BeforeApplicatio
   private async send(events: DomainEvent[]): Promise<void> {
     this.faults.hit('publisher_before_send');
     // acks = all by default: resolves when the broker has the messages
-    await this.producer!.send({
-      topic: this.config.eventsTopic,
-      messages: events.map((event) => ({ key: event.entity_id, value: JSON.stringify(event) })),
+    const messages = (chosen: DomainEvent[]) =>
+      chosen.map((event) => ({ key: event.entity_id, value: JSON.stringify(event) }));
+    const forUsers = events.filter((event) => event.type === 'notification');
+    const domain = events.filter((event) => event.type !== 'notification');
+    await this.producer!.sendBatch({
+      topicMessages: [
+        { topic: this.config.eventsTopic, messages: messages(domain) },
+        { topic: this.config.notificationsTopic, messages: messages(forUsers) },
+      ].filter((each) => each.messages.length > 0),
     });
     for (const event of events) {
       this.logger.info('event.published', {

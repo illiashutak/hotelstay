@@ -5,11 +5,16 @@
 import type { PoolClient } from 'pg';
 
 export type EventType =
-  'booking.created' | 'booking.cancelled' | 'prepayment.requested' | 'prepayment.succeeded';
+  | 'booking.created'
+  | 'booking.cancelled'
+  | 'prepayment.requested'
+  | 'prepayment.succeeded'
+  /** For one user, to the gateways: goes to the `notifications` topic. */
+  | 'notification';
 
 export interface NewEvent {
   type: EventType;
-  /** The booking: also the key of the message, so events of one booking keep their order. */
+  /** The booking, or the user of a notification: the key, so their events keep their order. */
   entityId: string;
   entityVersion: number;
   data?: Record<string, unknown>;
