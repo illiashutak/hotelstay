@@ -18,6 +18,10 @@ tags:
     description: Прогноз номероночей (ЛР2)
   - name: analytics
     description: Звіт Spark (ЛР4) і потоковий розрахунок (ЛР5)
+  - name: allocation
+    description: |
+      Роль «розподільник номерів» (ЛР6). Маршрути `/v1/allocation/*` — внутрішні: ними
+      користуються координатори.
 paths:
   /health:
     get:
@@ -328,6 +332,148 @@ paths:
                     items: { $ref: '#/components/schemas/Window' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/coordinator:
+    get:
+      tags: [allocation]
+      operationId: getCoordinator
+      summary: Власник ролі й покоління (ревізія створення ключа в etcd)
+      responses:
+        '200':
+          description: Власник; обидва поля null, доки роль вільна
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleOwner' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/history:
+    get:
+      tags: [allocation]
+      operationId: getHistory
+      summary: Зареєстроване покоління й останні 1000 операцій ресурсу за порядком
+      responses:
+        '200':
+          description: Історія
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registered, operations]
+                properties:
+                  registered: { $ref: '#/components/schemas/RoleOwner' }
+                  operations:
+                    type: array
+                    items: { $ref: '#/components/schemas/Operation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/history/check:
+    get:
+      tags: [allocation]
+      operationId: checkHistory
+      summary: Інваріант номерів і відсутність прийнятих записів заміненого покоління
+      responses:
+        '200':
+          description: Результат перевірки
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, double_booked, stale_accepted]
+                properties:
+                  ok: { type: boolean }
+                  double_booked:
+                    description: Пари бронювань одного номера на спільну ніч
+                    type: array
+                    items:
+                      type: object
+                      required: [room_type_id, room_no, booking_ids]
+                      properties:
+                        room_type_id: { type: string }
+                        room_no: { type: integer }
+                        booking_ids: { type: array, items: { type: string } }
+                  stale_accepted:
+                    type: array
+                    items: { $ref: '#/components/schemas/Operation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/allocation/generations:
+    post:
+      tags: [allocation]
+      operationId: registerGeneration
+      summary: Новий власник реєструє своє покоління на ресурсі
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Owner' }
+      responses:
+        '200':
+          description: Покоління зареєстровано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Owner' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Stale' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/allocation/snapshot:
+    get:
+      tags: [allocation]
+      operationId: getAllocationSnapshot
+      summary: Бронювання без номера та зайняті номери їхніх типів
+      responses:
+        '200':
+          description: Знімок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rooms, pending, assigned]
+                properties:
+                  rooms:
+                    type: object
+                    additionalProperties: { type: integer }
+                  pending:
+                    type: array
+                    items: { $ref: '#/components/schemas/Stay' }
+                  assigned:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Stay' }
+                        - type: object
+                          required: [room_no]
+                          properties:
+                            room_no: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/allocation/assignments:
+    post:
+      tags: [allocation]
+      operationId: assignRoom
+      summary: Захищений запис — номер гостю; покоління перевіряє ресурс
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/Owner' }
+                - type: object
+                  required: [booking_id, room_no]
+                  properties:
+                    booking_id: { type: string, format: uuid }
+                    room_no: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Прийнято; assignment_id null, якщо номер уже такий
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignment_id]
+                properties:
+                  assignment_id: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Stale' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
 components:
   securitySchemes:
     apiToken:
@@ -366,6 +512,11 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    Stale:
+      description: Покоління застаріле або не зареєстроване
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Unavailable:
       description: Залежність недоступна або дані ще не підготовлені
       content:
@@ -380,6 +531,40 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    RoleOwner:
+      type: object
+      required: [owner, generation]
+      properties:
+        owner: { type: [string, 'null'] }
+        generation: { type: [integer, 'null'] }
+    Owner:
+      type: object
+      required: [owner, generation]
+      properties:
+        owner: { type: string, minLength: 1, maxLength: 64 }
+        generation: { type: integer, minimum: 1 }
+    Stay:
+      type: object
+      required: [booking_id, room_type_id, check_in, nights]
+      properties:
+        booking_id: { type: string }
+        room_type_id: { type: string }
+        check_in: { type: string, format: date }
+        nights: { type: integer }
+    Operation:
+      type: object
+      required: [seq, kind, owner, generation, accepted, reason, at]
+      properties:
+        seq: { type: integer }
+        kind: { type: string, enum: [register, assign] }
+        owner: { type: string }
+        generation: { type: integer }
+        booking_id: { type: [string, 'null'] }
+        room_type_id: { type: [string, 'null'] }
+        room_no: { type: [integer, 'null'] }
+        accepted: { type: boolean }
+        reason: { type: [string, 'null'] }
+        at: { type: string, format: date-time }
     ReportJob:
       type: object
       required: [run, state]
@@ -483,6 +668,11 @@ components:
         room_type_id: { type: string, minLength: 1, maxLength: 64 }
         check_in: { type: string, format: date }
         nights: { type: integer, minimum: 1, maximum: 30 }
+        guest_id:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{1,64}$'
+          description: |
+            Необов’язково: обліковий запис гостя у Web. Гість отримає сповіщення про номер.
     ChannelBooking:
       type: object
       required: [id, state, request_id, room_type_id, check_in, nights, reason, booking_id,

@@ -37,8 +37,8 @@ export class ChannelStore {
   async insert(input: ChannelBookingInput, receivedNs: bigint): Promise<boolean> {
     const rows = await this.database.query(
       `INSERT INTO channel_request
-         (request_id, room_type_id, check_in, nights, accepted_by, received_ns)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (request_id, room_type_id, check_in, nights, accepted_by, received_ns, guest_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (request_id) DO NOTHING
        RETURNING request_id`,
       [
@@ -48,6 +48,7 @@ export class ChannelStore {
         input.nights,
         this.config.instance,
         receivedNs,
+        input.guestId ?? null,
       ],
     );
     return rows.length === 1;

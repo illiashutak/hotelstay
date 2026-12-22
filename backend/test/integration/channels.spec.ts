@@ -323,6 +323,9 @@ describe('partner channel bookings on PostgreSQL', () => {
       [
         ...['applyChannelEffect', 'getCompute', 'getHealth', 'startCompute'],
         ...['refreshReport', 'getReport', 'getReportReference', 'getPanel', 'getPanelBatch'],
+        // and the room allocator by allocation.spec.ts
+        ...['getCoordinator', 'getHistory', 'checkHistory', 'registerGeneration'],
+        ...['getAllocationSnapshot', 'assignRoom'],
       ].sort(),
     );
   });

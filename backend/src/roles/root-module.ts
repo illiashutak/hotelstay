@@ -2,6 +2,7 @@ import type { DynamicModule } from '@nestjs/common';
 import type { AppConfig, Role } from '../platform/config';
 import { ApiModule } from './api.module';
 import { ComputeModule } from './compute.module';
+import { CoordinatorRoleModule } from './coordinator.module';
 import { ExecutorRoleModule } from './executor.module';
 import { GatewayRoleModule } from './gateway.module';
 import { PublisherRoleModule } from './publisher.module';
@@ -16,6 +17,7 @@ const MODULES: Record<Role, (config: AppConfig) => DynamicModule> = {
   worker: (config) => WorkerRoleModule.register(config),
   simulator: (config) => SimulatorRoleModule.register(config),
   gateway: (config) => GatewayRoleModule.register(config),
+  coordinator: (config) => CoordinatorRoleModule.register(config),
 };
 
 export function rootModule(config: AppConfig): DynamicModule {

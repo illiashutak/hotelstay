@@ -9,6 +9,9 @@ export type EventType =
   | 'booking.cancelled'
   | 'prepayment.requested'
   | 'prepayment.succeeded'
+  /** From the allocator of DPC to the Web side, which answers with room.ready. */
+  | 'room.assigned'
+  | 'room.ready'
   /** For one user, to the gateways: goes to the `notifications` topic. */
   | 'notification';
 

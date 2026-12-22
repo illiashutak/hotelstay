@@ -124,6 +124,10 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       # analytics: the Spark job runner and the stream whose windows GET /v1/panel returns
       RUNNER_URL: http://spark-runner:8000
+      # room allocation: the owner of the role is read from etcd; off removes the check of the
+      # generation on the resource, for the experiment of DPC lab 6 only
+      ETCD_URL: http://etcd:2379
+      FENCING: ${FENCING:-on}
       STAY_TOPIC: ${STAY_TOPIC:-stay-events}
       STREAM_NAME: ${STREAM_NAME:-main}
       WATERMARK_MINUTES: ${WATERMARK_MINUTES:-15}
@@ -164,6 +168,52 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+
+  # revisions are the generations of the role: they must not start over, hence the volume
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.2
+    profiles: [core]
+    restart: unless-stopped
+    command:
+      - etcd
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+    volumes:
+      - etcd:/etcd-data
+    # the integration tests run on the host
+    ports:
+      - 127.0.0.1:${ETCD_PORT:-2379}:2379
+    healthcheck:
+      test: [CMD, etcdctl, endpoint, health]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # the two room allocators; the one that holds the lease of the role works
+  coordinator-a: &coordinator
+    <<: *backend
+    environment: &coordinator-env
+      ROLE: coordinator
+      INSTANCE: coordinator-a
+      ETCD_URL: http://etcd:2379
+      LEASE_TTL_S: ${LEASE_TTL_S:-5}
+      COMPUTE_URL: http://compute:8000
+      API_TOKEN: ${API_TOKEN:-dev-token}
+      FAULTS: 'on'
+    volumes:
+      - faults:/faults
+    depends_on:
+      compute:
+        condition: service_healthy
+      etcd:
+        condition: service_healthy
+  coordinator-b:
+    <<: *coordinator
+    environment:
+      <<: *coordinator-env
+      INSTANCE: coordinator-b
 
   # sends the events of the outbox to the broker; the API never does
   publisher:
@@ -387,6 +437,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  etcd:
   pgdata:
   kafkadata:
   faults:

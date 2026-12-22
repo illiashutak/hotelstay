@@ -8,6 +8,7 @@ export const ROLES = [
   'worker',
   'simulator',
   'gateway',
+  'coordinator',
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -57,6 +58,11 @@ export interface AppConfig {
   stayTopic: string;
   streamName: string;
   watermarkMinutes: number;
+  /** The role of the room allocator: etcd, the lease and the check of the resource. */
+  etcdUrl: string;
+  leaseTtlSeconds: number;
+  /** `off` removes the generation check of the resource, for the experiment of item O6.3 only. */
+  fencing: 'on' | 'off';
   /** Pause of the publisher when the outbox is empty. */
   outboxPollMs: number;
   /** The payment gateway and the longest wait for one answer of it. */
@@ -98,11 +104,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`PORT must be a port number, got '${env['PORT'] ?? ''}'`);
   }
   const databaseUrl = env['DATABASE_URL'] ?? '';
-  if (!databaseUrl && role !== 'executor' && role !== 'simulator') {
+  if (!databaseUrl && role !== 'executor' && role !== 'simulator' && role !== 'coordinator') {
     throw new Error(`DATABASE_URL is required by the ${role} role`);
   }
   const apiToken = env['API_TOKEN'] ?? '';
-  if ((role === 'compute' || role === 'executor') && !apiToken) {
+  if (['compute', 'executor', 'coordinator'].includes(role) && !apiToken) {
     throw new Error(`API_TOKEN is required by the ${role} role`);
   }
   const execution = env['EXECUTION'] || 'local';
@@ -117,8 +123,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`KAFKA_BOOTSTRAP is required by the ${role} role`);
   }
   const computeUrl = env['COMPUTE_URL'] ?? '';
-  if (role === 'executor' && !computeUrl) {
-    throw new Error('COMPUTE_URL is required by the executor role');
+  if ((role === 'executor' || role === 'coordinator') && !computeUrl) {
+    throw new Error(`COMPUTE_URL is required by the ${role} role`);
   }
   const gatewayUrl = env['GATEWAY_URL'] ?? '';
   if (role === 'worker' && !gatewayUrl) {
@@ -141,6 +147,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const resourceMode = env['RESOURCE_MODE'] || 'locked';
   if (resourceMode !== 'locked' && resourceMode !== 'unsafe') {
     throw new Error(`RESOURCE_MODE must be locked or unsafe, got '${resourceMode}'`);
+  }
+  const fencing = env['FENCING'] || 'on';
+  if (fencing !== 'on' && fencing !== 'off') {
+    throw new Error(`FENCING must be on or off, got '${fencing}'`);
   }
   const slowCallMinMs = integer('SLOW_CALL_MIN_MS', 200, 0);
   const delay = /^([0-9]+)(?:-([0-9]+))?$/.exec(env['SIM_DELAY_MS'] || '2000-8000');
@@ -179,6 +189,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     stayTopic: env['STAY_TOPIC'] || 'stay-events',
     streamName: env['STREAM_NAME'] || 'main',
     watermarkMinutes: Number(env['WATERMARK_MINUTES'] || 15),
+    etcdUrl: env['ETCD_URL'] || 'http://localhost:2379',
+    // the manual allows at most 5 seconds
+    leaseTtlSeconds: integer('LEASE_TTL_S', 5, 1),
+    fencing,
     outboxPollMs: integer('OUTBOX_POLL_MS', 500, 10),
     gatewayUrl,
     gatewayTimeoutMs: integer('GATEWAY_TIMEOUT_MS', 10_000, 100),

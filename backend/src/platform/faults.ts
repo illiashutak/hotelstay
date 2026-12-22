@@ -1,4 +1,4 @@
-import { unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from './config';
@@ -21,6 +21,19 @@ export class Faults {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly logger: JsonLogger,
   ) {}
+
+  /** Stops here while the file exists: makes a pause between a check and a write repeatable. */
+  async hold(place: string, signal: AbortSignal): Promise<void> {
+    const flag = join(this.config.faultDir, place);
+    if (!this.config.faults || !existsSync(flag)) {
+      return;
+    }
+    this.logger.info('fault.hold', { place });
+    while (existsSync(flag) && !signal.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    this.logger.info('fault.released', { place });
+  }
 
   hit(place: FaultPlace): void {
     if (!this.config.faults) {
