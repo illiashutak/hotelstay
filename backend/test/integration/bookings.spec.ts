@@ -241,6 +241,7 @@ describe('bookings on PostgreSQL', () => {
     it('pages through own bookings, newest first, also when times are equal', async () => {
       const room = await api.roomType(10);
       await api.db.query('DELETE FROM operation');
+      await api.db.query('DELETE FROM booking_package');
       await api.db.query('DELETE FROM booking');
       for (let i = 0; i < 7; i += 1) {
         await create(room);

@@ -14,6 +14,8 @@ export interface Hotel {
   currency: string;
   check_in_time: string;
   room_types: { id: string; name: string; rooms: number }[];
+  /** Empty until the feature flag offers them. */
+  packages: { id: string; name: string; price_minor: number; per_night: boolean }[];
 }
 
 export interface Availability {
@@ -28,7 +30,13 @@ export class CatalogService {
 
   async hotels(): Promise<Hotel[]> {
     return this.database.query<Hotel & Record<string, unknown>>(
-      `SELECT h.id, h.name, h.tz, h.currency, to_char(h.check_in_time, 'HH24:MI') AS check_in_time,
+      `SELECT (SELECT coalesce(json_agg(json_build_object('id', p.id, 'name', p.name,
+                        'price_minor', p.price_minor, 'per_night', p.per_night) ORDER BY p.id), '[]')
+                 FROM service_package p
+                WHERE p.hotel_id = h.id
+                  AND EXISTS (SELECT 1 FROM feature_flag f
+                               WHERE f.name = 'service_packages' AND f.enabled)) AS packages,
+              h.id, h.name, h.tz, h.currency, to_char(h.check_in_time, 'HH24:MI') AS check_in_time,
               coalesce(json_agg(json_build_object('id', t.id, 'name', t.name, 'rooms', t.rooms)
                        ORDER BY t.id) FILTER (WHERE t.id IS NOT NULL), '[]') AS room_types
          FROM hotel h LEFT JOIN room_type t ON t.hotel_id = h.id

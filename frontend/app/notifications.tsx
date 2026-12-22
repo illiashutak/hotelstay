@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Api, Notification } from '../lib/api';
 import { type FeedStatus, followNotifications, type Socket } from '../lib/feed';
+import { describe } from '../lib/notification-text';
 
 const STATUS: Record<FeedStatus, string> = {
   connecting: 'підключення…',
@@ -10,37 +11,6 @@ const STATUS: Record<FeedStatus, string> = {
   reconnecting: 'зв’язок утрачено, перепідключення…',
 };
 const SHOWN = 20;
-
-function describe(notification: Notification, roomTypes: Map<string, string>): string {
-  const { kind, payload } = notification;
-  const text = (name: string) => {
-    const value = payload[name];
-    return typeof value === 'string' ? value : '';
-  };
-  const room = (name: string) => roomTypes.get(text(name)) ?? text(name);
-  if (kind === 'booking.confirmed') {
-    return `Бронювання ${text('booking_id')} підтверджено.`;
-  }
-  if (kind === 'prepayment.failed') {
-    return `Передоплата бронювання ${text('booking_id')} не вдалася: ${text('reason')}.`;
-  }
-  if (kind === 'room.ready') {
-    return (
-      `Номер ${String(payload['room_no'])} (${room('room_type_id')}) готовий до заселення ` +
-      `${text('check_in')}, бронювання ${text('booking_id')}.`
-    );
-  }
-  if (kind === 'room_type.closed') {
-    const offer = payload['suggested_room_type_id']
-      ? ` Пропонуємо: ${room('suggested_room_type_id')}.`
-      : '';
-    return (
-      `${room('room_type_id')} закрито на ${text('from')} — ${text('to')}, ` +
-      `бронювання ${text('booking_id')}.${offer}`
-    );
-  }
-  return kind;
-}
 
 /** The notifications of the user, newest first; they arrive by themselves. */
 export function Notifications({

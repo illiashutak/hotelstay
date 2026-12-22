@@ -50,6 +50,7 @@ export default function Page() {
   const [checkIn, setCheckIn] = useState('2027-06-01');
   const [nights, setNights] = useState(2);
   const [guestName, setGuestName] = useState('');
+  const [packageIds, setPackageIds] = useState<string[]>([]);
   const [availability, setAvailability] = useState<Night[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [problem, setProblem] = useState<Problem>();
@@ -60,6 +61,10 @@ export default function Page() {
 
   const currency =
     hotels.find((hotel) => hotel.room_types.some((type) => type.id === roomTypeId))?.currency ?? '';
+  const offered =
+    hotels.find((hotel) => hotel.room_types.some((type) => type.id === roomTypeId))?.packages ?? [];
+  // only the packages of the hotel that is chosen now are sent
+  const chosen = offered.map((each) => each.id).filter((id) => packageIds.includes(id));
   const roomTypeNames = new Map(
     hotels.flatMap((hotel) =>
       hotel.room_types.map((type) => [type.id, `${hotel.name}, ${type.name}`] as const),
@@ -152,6 +157,7 @@ export default function Page() {
         check_in: checkIn,
         nights,
         ...(guestName.trim() ? { guest_name: guestName.trim() } : {}),
+        ...(chosen.length > 0 ? { package_ids: chosen } : {}),
       };
       const intent = JSON.stringify([user?.id, request]);
       const key = unknown.current?.intent === intent ? unknown.current.key : crypto.randomUUID();
@@ -249,6 +255,28 @@ export default function Page() {
                 onChange={(event) => setGuestName(event.target.value)}
               />
             </label>
+            {offered.length > 0 && (
+              <fieldset>
+                <legend>Пакети послуг</legend>
+                {offered.map((each) => (
+                  <label key={each.id}>
+                    <input
+                      type="checkbox"
+                      checked={packageIds.includes(each.id)}
+                      onChange={(event) =>
+                        setPackageIds((ids) =>
+                          event.target.checked
+                            ? [...ids, each.id]
+                            : ids.filter((id) => id !== each.id),
+                        )
+                      }
+                    />
+                    {each.name}, {money(each.price_minor, currency)}
+                    {each.per_night ? ' за ніч' : ' за проживання'}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <button type="button" disabled={busy} onClick={() => void act(loadAvailability)}>
               Показати залишок
             </button>
@@ -315,7 +343,11 @@ export default function Page() {
                     <td>{roomTypeNames.get(booking.room_type_id) ?? booking.room_type_id}</td>
                     <td>{booking.guest_name}</td>
                     <td>{booking.room_no ?? '—'}</td>
-                    <td>{money(booking.total_minor, booking.currency)}</td>
+                    <td>
+                      {money(booking.total_minor, booking.currency)}
+                      {(booking.packages?.length ?? 0) > 0 &&
+                        ` (з пакетами: ${booking.packages!.map((each) => each.name).join(', ')})`}
+                    </td>
                     <td>{STATUS[booking.status] ?? booking.status}</td>
                     <td>
                       <Prepayment

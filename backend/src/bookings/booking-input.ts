@@ -8,9 +8,12 @@ export interface CreateBooking {
   checkIn: string;
   nights: number;
   guestName: string | undefined;
+  /** Sorted; empty for a booking without services, as every request of the previous client. */
+  packageIds: string[];
 }
 
-const FIELDS = ['room_type_id', 'check_in', 'nights', 'guest_name'];
+const FIELDS = ['room_type_id', 'check_in', 'nights', 'guest_name', 'package_ids'];
+const MAX_PACKAGES = 10;
 
 /**
  * The body of PATCH /v1/bookings/{id}: only the name of the guest may change. The owner, the
@@ -59,7 +62,16 @@ export function parseCreateBooking(body: unknown): CreateBooking {
   if (guestName !== undefined && !isGuestName(guestName)) {
     throw problem(422, 'guest_name must be a string of 1 to 200 characters');
   }
-  return { roomTypeId, checkIn, nights, guestName };
+  const { package_ids: packageIds = [] } = fields;
+  if (
+    !Array.isArray(packageIds) ||
+    packageIds.length > MAX_PACKAGES ||
+    !packageIds.every((id) => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id)) ||
+    new Set(packageIds).size !== packageIds.length
+  ) {
+    throw problem(422, `package_ids must be up to ${MAX_PACKAGES} different package ids`);
+  }
+  return { roomTypeId, checkIn, nights, guestName, packageIds: (packageIds as string[]).sort() };
 }
 
 function isGuestName(value: unknown): value is string {

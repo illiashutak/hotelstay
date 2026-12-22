@@ -18,6 +18,7 @@ export interface Hotel {
   check_in_time: string;
   tz: string;
   room_types: RoomType[];
+  packages?: { id: string; name: string; price_minor: number; per_night: boolean }[];
 }
 
 export interface Night {
@@ -39,6 +40,9 @@ export interface Booking {
   status: string;
   /** Set when the allocator has given the booking a room. */
   room_no?: number | null;
+  /** Price of the service packages, already inside total_minor. */
+  services_minor?: number;
+  packages?: { id: string; name: string; amount_minor: number }[];
   expires_at: string | null;
 }
 
@@ -84,6 +88,7 @@ export interface NewBooking {
   check_in: string;
   nights: number;
   guest_name?: string;
+  package_ids?: string[];
 }
 
 /** Problem Details (RFC 9457) and the request id to quote when reporting a fault. */

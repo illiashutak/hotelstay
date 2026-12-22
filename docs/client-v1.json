@@ -1,0 +1,168 @@
+{
+  "description": "Збережені запити клієнта версії 1 (до пакетів послуг): що він надсилає й які поля читає з відповіді. Значення {…} підставляє тест.",
+  "requests": [
+    {
+      "name": "вхід",
+      "method": "POST",
+      "path": "/v1/auth/login",
+      "body": { "login": "guest1", "password": "guest1-pass" },
+      "status": 200,
+      "reads": ["access_token", "expires_at"],
+      "saves": { "token": "access_token" }
+    },
+    {
+      "name": "хто я",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 200,
+      "reads": ["id", "name", "role"]
+    },
+    {
+      "name": "готелі",
+      "method": "GET",
+      "path": "/v1/hotels",
+      "status": 200,
+      "reads": [
+        "items.0.id",
+        "items.0.name",
+        "items.0.currency",
+        "items.0.tz",
+        "items.0.check_in_time",
+        "items.0.room_types.0.id"
+      ]
+    },
+    {
+      "name": "залишок за ночами",
+      "method": "GET",
+      "path": "/v1/room-types/{room_type}/availability?from=2027-06-01&to=2027-06-03",
+      "status": 200,
+      "reads": [
+        "currency",
+        "nights.0.night",
+        "nights.0.available",
+        "nights.0.price_minor",
+        "nights.0.closed"
+      ]
+    },
+    {
+      "name": "бронювання",
+      "method": "POST",
+      "path": "/v1/bookings",
+      "headers": { "Idempotency-Key": "client-v1-{run}-booking" },
+      "body": { "room_type_id": "{room_type}", "check_in": "2027-06-01", "nights": 2 },
+      "status": 201,
+      "reads": [
+        "id",
+        "room_type_id",
+        "check_in",
+        "nights",
+        "guest_name",
+        "total_minor",
+        "prepayment_minor",
+        "currency",
+        "status",
+        "expires_at"
+      ],
+      "saves": { "booking": "id" }
+    },
+    {
+      "name": "одне бронювання",
+      "method": "GET",
+      "path": "/v1/bookings/{booking}",
+      "status": 200,
+      "reads": ["id", "total_minor", "status"]
+    },
+    {
+      "name": "мої бронювання",
+      "method": "GET",
+      "path": "/v1/bookings?limit=50",
+      "status": 200,
+      "reads": ["items.0.id", "next_cursor"]
+    },
+    {
+      "name": "ім'я гостя",
+      "method": "PATCH",
+      "path": "/v1/bookings/{booking}",
+      "body": { "guest_name": "Гість" },
+      "status": 200,
+      "reads": ["guest_name", "version"]
+    },
+    {
+      "name": "передоплата",
+      "method": "POST",
+      "path": "/v1/bookings/{booking}/prepayments",
+      "headers": { "Idempotency-Key": "client-v1-{run}-prepay" },
+      "status": 202,
+      "reads": ["id", "status", "version", "result"],
+      "saves": { "operation": "id" }
+    },
+    {
+      "name": "стан операції",
+      "method": "GET",
+      "path": "/v1/operations/{operation}",
+      "status": 200,
+      "reads": ["id", "status"]
+    },
+    {
+      "name": "межа стрічки",
+      "method": "GET",
+      "path": "/v1/me/notifications/head",
+      "status": 200,
+      "reads": ["position"]
+    },
+    {
+      "name": "стрічка",
+      "method": "GET",
+      "path": "/v1/me/notifications?after=0",
+      "status": 200,
+      "reads": ["items"]
+    },
+    {
+      "name": "квиток WebSocket",
+      "method": "POST",
+      "path": "/v1/ws-tickets",
+      "status": 201,
+      "reads": ["ticket", "expires_at"]
+    },
+    {
+      "name": "скасування",
+      "method": "POST",
+      "path": "/v1/bookings/{booking}/cancel",
+      "status": 200,
+      "reads": ["id", "status"]
+    }
+  ],
+  "stored_idempotency": {
+    "description": "Ключ і відповідь, які зберіг сервер версії 1: відбиток параметрів і тіло без полів пакетів.",
+    "key": "client-v1-{run}-before-upgrade",
+    "body": { "room_type_id": "{room_type}", "check_in": "2027-06-10", "nights": 1 },
+    "fingerprint_of": ["{room_type}", "2027-06-10", 1, null],
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "hotel_id": "h-kyiv",
+      "room_type_id": "{room_type}",
+      "check_in": "2027-06-10",
+      "nights": 1,
+      "guest_name": "Олена Коваль",
+      "total_minor": 1009,
+      "prepayment_minor": 1009,
+      "currency": "UAH",
+      "status": "held",
+      "version": 1,
+      "created_at": "2026-12-01T10:00:00.000Z",
+      "expires_at": "2026-12-01T10:30:00.000Z"
+    }
+  },
+  "events": {
+    "description": "Події схеми версії 1, які ще можуть лежати в брокері під час оновлення.",
+    "prepayment_requested": {
+      "type": "prepayment.requested",
+      "entity_version": 1,
+      "data": { "operation_id": "{operation}" }
+    },
+    "booking_confirmed": {
+      "kind": "booking.confirmed",
+      "payload": { "booking_id": "b-1", "operation_id": "o-1" }
+    }
+  }
+}

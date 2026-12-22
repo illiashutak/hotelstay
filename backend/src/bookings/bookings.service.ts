@@ -4,6 +4,7 @@ import type { User } from '../accounts/current-user';
 import { InventoryError, releaseStays, reserveNights } from '../inventory/inventory';
 import { APP_CONFIG, type AppConfig } from '../platform/config';
 import { Database, type Queryable } from '../platform/database';
+import { flagEnabled, SERVICE_PACKAGES } from '../platform/feature-flag';
 import { Faults } from '../platform/faults';
 import { JsonLogger } from '../platform/json-logger';
 import { appendEvent } from '../platform/outbox';
@@ -45,6 +46,8 @@ export class BookingsService {
           input.checkIn,
           input.nights,
           input.guestName ?? null,
+          // absent when empty: a key stored by the previous version keeps its fingerprint
+          ...(input.packageIds.length > 0 ? [input.packageIds] : []),
         ]),
         ttlSeconds: this.config.idempotencyTtlSeconds,
       },
@@ -62,8 +65,8 @@ export class BookingsService {
   }
 
   private async book(client: PoolClient, user: User, input: CreateBooking): Promise<Booking> {
-    const found = await client.query<{ currency: string; today: string }>(
-      `SELECT h.currency, (now() AT TIME ZONE h.tz)::date AS today
+    const found = await client.query<{ hotel_id: string; currency: string; today: string }>(
+      `SELECT h.id AS hotel_id, h.currency, (now() AT TIME ZONE h.tz)::date AS today
          FROM room_type t JOIN hotel h ON h.id = t.hotel_id WHERE t.id = $1`,
       [input.roomTypeId],
     );
@@ -74,12 +77,14 @@ export class BookingsService {
     if (input.checkIn < roomType.today) {
       throw problem(422, `check_in is in the past: the hotel is already at ${roomType.today}`);
     }
+    const packages = await this.packages(client, roomType.hotel_id, input);
+    const servicesMinor = packages.reduce((sum, each) => sum + each.amountMinor, 0n);
     try {
       const price = await reserveNights(client, input.roomTypeId, input);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO booking (user_id, room_type_id, check_in, nights, guest_name, total_minor,
-                              prepayment_minor, currency, status, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(secs => $9))
+                              prepayment_minor, currency, status, expires_at, services_minor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(secs => $9), $10)
          RETURNING id`,
         [
           user.id,
@@ -87,13 +92,20 @@ export class BookingsService {
           input.checkIn,
           input.nights,
           input.guestName ?? user.name,
-          price.totalMinor,
+          price.totalMinor + servicesMinor,
           price.firstNightMinor,
           roomType.currency,
           this.config.holdTtlSeconds,
+          servicesMinor,
         ],
       );
       const [id] = rows.map((row) => row.id);
+      for (const each of packages) {
+        await client.query(
+          'INSERT INTO booking_package (booking_id, package_id, amount_minor) VALUES ($1, $2, $3)',
+          [id, each.id, each.amountMinor],
+        );
+      }
       await appendEvent(client, { type: 'booking.created', entityId: id!, entityVersion: 1 });
       return toBooking(await this.row(client, user, id!));
     } catch (error) {
@@ -104,6 +116,28 @@ export class BookingsService {
       }
       throw error;
     }
+  }
+
+  /** The chosen packages of the hotel with their price for the whole stay. */
+  private async packages(client: PoolClient, hotelId: string, input: CreateBooking) {
+    if (input.packageIds.length === 0) {
+      return [];
+    }
+    if (!(await flagEnabled(client, SERVICE_PACKAGES))) {
+      throw problem(422, 'service packages are not offered');
+    }
+    const { rows } = await client.query<{ id: string; price_minor: bigint; per_night: boolean }>(
+      `SELECT id, price_minor, per_night FROM service_package
+        WHERE hotel_id = $1 AND id = ANY($2)`,
+      [hotelId, input.packageIds],
+    );
+    if (rows.length !== input.packageIds.length) {
+      throw problem(422, 'the hotel has no such package');
+    }
+    return rows.map((row) => ({
+      id: row.id,
+      amountMinor: row.price_minor * (row.per_night ? BigInt(input.nights) : 1n),
+    }));
   }
 
   async get(user: User, id: string): Promise<Booking> {

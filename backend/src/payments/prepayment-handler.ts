@@ -163,9 +163,16 @@ export class PrepaymentHandler implements BeforeApplicationShutdown {
       entityVersion: version,
       data: { operation_id: target.operationId, effect_id: effectId },
     });
+    const { rows } = await client.query<{ name: string }>(
+      `SELECT p.name FROM booking_package bp JOIN service_package p ON p.id = bp.package_id
+        WHERE bp.booking_id = $1 ORDER BY p.id`,
+      [target.bookingId],
+    );
     await notify(client, target.userId, 'booking.confirmed', {
       booking_id: target.bookingId,
       operation_id: target.operationId,
+      // absent in the payloads of the previous version and of bookings without services
+      ...(rows.length > 0 ? { packages: rows.map((row) => row.name) } : {}),
     });
   }
 

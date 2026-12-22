@@ -616,6 +616,17 @@ components:
               id: { type: string }
               name: { type: string }
               rooms: { type: integer, minimum: 1 }
+        packages:
+          description: Пакети послуг; порожньо, доки прапорець service_packages вимкнений
+          type: array
+          items:
+            type: object
+            required: [id, name, price_minor, per_night]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              price_minor: { type: integer }
+              per_night: { type: boolean, description: 'За кожну ніч, інакше за проживання' }
     Availability:
       type: object
       required: [room_type_id, currency, nights]
@@ -645,6 +656,12 @@ components:
           minLength: 1
           maxLength: 200
           description: Типово — ім'я користувача
+        package_ids:
+          description: Пакети готелю; без них — бронювання без додаткових послуг
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string }
     Booking:
       type: object
       required:
@@ -665,6 +682,18 @@ components:
         room_no:
           description: Номер кімнати, коли його призначив розподільник
           type: [integer, 'null']
+        services_minor:
+          description: Ціна пакетів послуг; уже входить у total_minor
+          type: integer
+        packages:
+          type: array
+          items:
+            type: object
+            required: [id, name, amount_minor]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              amount_minor: { type: integer, description: За все проживання }
         created_at: { type: string, format: date-time }
         expires_at:
           description: До якої миті бронювання чекає передоплати
