@@ -91,7 +91,7 @@ stateDiagram-v2
 
 <!-- diagram: architecture -->
 ```mermaid
-flowchart TD
+flowchart LR
   browser[Браузер · клієнт Next.js :8081] -->|:8080, CORS| nginx[nginx · least_conn]
   nginx --> a[app-a · ROLE=api]
   nginx --> b[app-b · ROLE=api]
