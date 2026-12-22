@@ -11,6 +11,11 @@
 | Web | О1.5 | `backend/src/bookings/cursor.ts`, `bookings.service.ts` | `make integration-test` | усі сторінки без пропусків і повторів за рівного часу; пошкоджений курсор — 400; чужих рядків немає |
 | Web | О1.7 | `frontend/`, `frontend/test/api.test.ts` | `cd frontend && npm test` | бронювання, 409 у форматі Problem Details, усі сторінки списку, невідомі поля не заважають |
 | Web | О1.6 | `compose.yaml`, `configs/nginx/nginx.conf`, `backend/src/platform/`, `backend/test/unit/http-platform.spec.ts`, `backend/test/stand/core.spec.ts` | `make verify` | `/health` відповідає на `app-a`, `app-b` і через nginx; є `X-Request-ID` і рядок JSON на запит; токен, тіло й параметри запиту в журнал не потрапляють |
+| Web | О4.1 | `payments/operations.*`, `migrations/007_operations_outbox.sql` | `make integration-test` | 202 з `Location` і `Retry-After`; той самий ключ — та сама операція; друга передоплата — 409; чужа операція — 404 |
+| Web | О4.2 | `platform/outbox.ts`, `payments/publish-batch.ts`, `outbox-publisher.ts` | `make integration-test` | подія в транзакції зміни; два публікатори не беруть один рядок; після збою брокера — ті самі `id` |
+| Web | О4.3 | `payments/prepayment-handler.ts`, `gateway.ts`, `backend/src/simulator/` | `make integration-test` | успіх, відмова, 503 і повтор; дві доставки — один ефект і одне сповіщення; після `expires_at` не підтверджує |
+| Web | О4.4 | `platform/faults.ts`, ті самі | `node experiments/web-lab4/run.mjs` | обидві відмови з успіхом і відхиленням: стани узгоджені, `keys_with_duplicate_effects=0` |
+| Web | О4.5 | `frontend/lib/operation.ts`, `frontend/app/prepayment.tsx` | `cd frontend && npm test`; браузер | пауза за `Retry-After`; у клієнті видно причину відмови й успіх |
 | DPC | О1.1 | `backend/src/channels/channels.controller.ts`, `channel-store.ts`, `migrations/003_channel_bookings.sql` | `make integration-test` | 202 до оброблення; кожен прийнятий запит доходить до `done`, `rejected` або `failed` |
 | DPC | О1.2 | `backend/src/channels/bounded-queue.ts`, `experiments/dpc-lab1/` | `node experiments/dpc-lab1/run.mjs` | черга не довша за 50; 429 з `Retry-After`; p95 `/health` під перевантаженням 5,1 мс (межа 100) |
 | DPC | О1.3 | `backend/src/channels/channel-queue.ts` | `make integration-test` | рівно `WORKERS` обробників; приймання не чекає на повільний виклик |

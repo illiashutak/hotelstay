@@ -9,19 +9,25 @@ flowchart TD
   nginx --> a[app-a · ROLE=api]
   nginx --> b[app-b · ROLE=api]
   dpc[Клієнт DPC] -->|:8000| compute[compute · ROLE=compute]
-  compute -->|задачі| kafka[(Kafka · channel-tasks)]
+  compute -->|задачі| kafka[(Kafka)]
   kafka --> executors[executor ×2 · ROLE=executor]
   executors -->|PUT ефект| compute
   compute --> pg
   a --> pg[(PostgreSQL)]
   b --> pg
+  publisher[publisher] -->|читає outbox| pg
+  publisher -->|domain-events| kafka
+  kafka --> worker[worker]
+  worker -->|POST /charge| sim[external-sim · платіжний шлюз]
+  worker --> pg
   migrate[migrate] -->|SQL-міграції| pg
 ```
 
 Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
 власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
-лише через nginx. Kafka несе задачі партнерського каналу від `compute` до виконавців; виконавці
-не мають доступу до бази й змінюють стан лише викликом приймача в `compute`.
+лише через nginx. Kafka несе задачі партнерського каналу (`channel-tasks`) від `compute` до
+виконавців і предметні події (`domain-events`) від `publisher` до `worker`; виконавці не мають
+доступу до бази й змінюють стан лише викликом приймача в `compute`.
 
 ## Дані
 
@@ -35,6 +41,8 @@ erDiagram
   app_user ||--o{ booking : "володіє"
   app_user ||--o{ session : "має"
   app_user ||--o{ idempotency_key : "має"
+  booking ||--o{ operation : "передоплата"
+  app_user ||--o{ notification : "отримує"
   room_night {
     text room_type_id PK
     date night PK
@@ -136,6 +144,50 @@ sequenceDiagram
 Схема показує режим `EXECUTION=tasks`. Задача несе лише `request_id` — він же ключ ефекту, тому
 в усіх спробах однаковий. Приймач спершу додає рядок `channel_effect` з унікальним ключем:
 одночасна чи повторна доставка на ньому зупиняється й дістає збережене рішення.
+
+## Передоплата: довга операція
+
+<!-- diagram: prepayment -->
+```mermaid
+%%{init: {'sequence': {'actorMargin': 10, 'width': 110, 'messageFontSize': 19, 'actorFontSize': 19}}}%%
+sequenceDiagram
+  participant C as Клієнт
+  participant A as API
+  participant P as PostgreSQL
+  participant U as publisher
+  participant W as worker
+  participant S as шлюз
+  C->>A: POST prepayments
+  A->>P: операція<br/>й подія
+  A-->>C: 202
+  U->>P: нові події
+  U->>W: подія<br/>(Kafka)
+  W->>S: POST /charge
+  S-->>W: рішення
+  W->>P: наслідки однією<br/>транзакцією
+  C->>A: GET операції
+  A-->>C: стан
+```
+
+На схемі Kafka показано стрілкою від `publisher` до `worker`. Ключ звернення до шлюзу — id
+операції; повідомлення підтверджується брокеру після транзакції з наслідками.
+
+| Подія `domain-events` | Коли пишеться в `outbox` | Хто обробляє |
+|---|---|---|
+| `booking.created` | створено бронювання | — |
+| `booking.cancelled` | бронювання скасовано | — |
+| `prepayment.requested` | прийнято передоплату | `worker` |
+| `prepayment.succeeded` | шлюз прийняв платіж і бронювання підтверджено | — |
+
+Подія — JSON з полями `id`, `type`, `entity_id` (id бронювання, він же ключ повідомлення),
+`entity_version`, `occurred_at`, `data`. `id` присвоюється під час запису в `outbox`, тому повторна
+публікація його зберігає. Картка C07 називає ще `room.ready`: вона з'явиться разом із
+призначенням номерів.
+
+Обробник бере блокування завжди в порядку «бронювання, операція»; позначка
+`processed_message (handler, event_id)` пишеться тією ж транзакцією, що й наслідки. Позиції
+сповіщень користувача видає лічильник під блокуванням рядка, тому вони зростають у порядку
+фіксації.
 
 ## Повтор бронювання після втраченої відповіді
 

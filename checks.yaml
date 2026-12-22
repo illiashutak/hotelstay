@@ -3,12 +3,16 @@
 web:
   openapi: contracts/web.openapi.yaml
   base: http://localhost:8080
-  items: [О1.5, О1.6, О2.3, О2.4, О3.3, О3.4]
+  items: [О1.5, О1.6, О2.3, О2.4, О3.3, О3.4, О4.4, О4.5]
   role_names: { user: user, staff: staff }
   instances:
     app-a: 'http://localhost:8001'
     app-b: 'http://localhost:8002'
-  services: { nginx: nginx, app-a: app-a, app-b: app-b, postgres: postgres }
+  services:
+    { nginx: nginx, app-a: app-a, app-b: app-b, postgres: postgres, publisher: publisher,
+      worker: worker }
+  # O4.3: makes the payment gateway (port 8090) unavailable for a while
+  simulator_down: '/admin/unavailable?seconds={seconds}'
 dpc:
   openapi: contracts/dpc.openapi.yaml
   base: http://localhost:8000

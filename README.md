@@ -14,8 +14,9 @@
 Головний інваріант: **на кожну ніч кількість бронювань номерів певного типу не перевищує
 кількості номерів цього типу**, а кілька ночей бронюються всі або жодної.
 
-Зараз реалізовано: вхід, пошук готелів і залишку за ночами, бронювання, список, зміна імені гостя
-й скасування своїх бронювань, закриття типу номера персоналом, браузерний клієнт, бронювання партнерських каналів через обмежену чергу з метриками, а
+Зараз реалізовано: вхід, пошук готелів і залишку за ночами, бронювання, передоплата першої ночі,
+список, зміна імені гостя й скасування своїх бронювань, закриття типу номера персоналом,
+браузерний клієнт, бронювання партнерських каналів через обмежену чергу з метриками, а
 також фундамент (балансування, `/health`, журнал, помилки, міграції). Стан виконання пунктів —
 у [docs/traceability.md](docs/traceability.md).
 
@@ -46,8 +47,8 @@ stateDiagram-v2
 ```
 
 `held` і `confirmed` займають номер на всі свої ночі; перехід у `cancelled` або `expired`
-повертає ночі рівно один раз. Перехід `held → confirmed` з'явиться разом із передоплатою
-(Web ЛР4): зараз кожне бронювання або скасовують, або воно прострочується.
+повертає ночі рівно один раз. Перехід `held → confirmed` робить лише обробник передоплати і лише
+поки `expires_at` не настав (див. «Передоплата»).
 
 Прострочення настає за часом бази: читання одразу показує `expired`, а рядок і ночі
 оновлюються перед наступним переглядом залишку чи бронюванням цього типу номера.
@@ -163,6 +164,55 @@ docker compose exec app-a rm -f /faults/after_commit_before_response
 Досліди — `node experiments/web-lab2/run.mjs` ([умови](experiments/web-lab2/README.md),
 [результати](results/web-lab2/summary.json)).
 
+## Передоплата (Web)
+
+`POST /v1/bookings/{id}/prepayments` не звертається до платіжного шлюзу. В одній транзакції він
+створює операцію та вихідну подію й відповідає `202` з `Location: /v1/operations/{op}` і
+`Retry-After`. Далі:
+
+1. `publisher` читає непубліковані рядки `outbox` (`FOR UPDATE SKIP LOCKED`), надсилає їх у тему
+   `domain-events` (ключ — id бронювання) і позначає опублікованими після підтвердження брокера.
+2. `worker` отримує `prepayment.requested`, позначає операцію `running` і викликає шлюз із ключем
+   `Idempotency-Key`, рівним id операції; одна спроба триває не довше `GATEWAY_TIMEOUT_MS` (10 с).
+3. Остаточну відповідь фіксує одна транзакція: стан операції й бронювання, подія
+   `prepayment.succeeded`, сповіщення, позначка «обробник — подія». Лише після цього
+   підтверджується повідомлення брокеру.
+
+| Відповідь шлюзу | Наслідок |
+|---|---|
+| прийнято, `expires_at` не настав | бронювання `confirmed`, операція `succeeded` |
+| відхилено | операція `failed` з причиною, бронювання лишається `held`, можна спробувати знову |
+| 503, тайм-аут, немає зв'язку | повтор із тим самим ключем, пауза 0,5–5 с і не менша за `Retry-After` |
+| прийнято, але бронювання вже прострочене чи скасоване | операція `failed`, `refund_required` |
+
+Одне бронювання має щонайбільше одну незавершену або успішну передоплату (унікальний частковий
+індекс); повтор із тим самим `Idempotency-Key` повертає ту саму операцію. Події
+`booking.created` і `booking.cancelled` пишуться в `outbox` тими транзакціями, що створюють і
+скасовують бронювання.
+
+Симулятор шлюзу (`external-sim`, http://localhost:8090) — перенесений на TypeScript симулятор
+каркаса: `POST /charge` триває 2–8 с, 20 % відмов, 5 % тимчасових 503, `GET /effects`,
+`POST /admin/unavailable?seconds=N`. Параметри — `SIM_DELAY_MS`, `SIM_REJECT_SHARE`,
+`SIM_ERROR_SHARE`, `SIM_SEED`.
+
+Керовані відмови: `publisher_before_send` (публікатор падає перед надсиланням) і
+`after_external_before_commit` (обробник падає після відповіді шлюзу, до фіксації).
+
+```bash
+docker compose exec publisher touch /faults/publisher_before_send
+```
+
+```bash
+docker compose exec worker touch /faults/after_external_before_commit
+```
+
+Досліди — `node experiments/web-lab4/run.mjs`
+([умови й прогноз](experiments/web-lab4/README.md), [результати](results/web-lab4/summary.json)).
+
+Межі: якщо гроші списано, а бронювання вже не можна підтвердити, повернення коштів не
+виконується — операція лише позначає, що воно потрібне. Проблемні повідомлення не мають
+карантину: недоступний шлюз затримує наступні події тієї самої партиції.
+
 ## Черга партнерських каналів (DPC)
 
 Маршрути `compute` описано в [contracts/dpc.openapi.yaml](contracts/dpc.openapi.yaml);
@@ -276,7 +326,7 @@ flowchart TB
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/payments`, `src/notifications`, `src/simulator`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
 | `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
@@ -294,10 +344,10 @@ flowchart TB
 
 - Docker Engine 25+ і Docker Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64);
 - Node.js 24 LTS і `make` — для тестів і лінту на хості;
-- вільні порти 8000–8002, 8080, 8081, 5432, 9094.
+- вільні порти 8000–8002, 8080, 8081, 8090, 5432, 9094.
 
-Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `compute`, два
-`executor`, PostgreSQL і Kafka; міграції та тема створюються самі):
+Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `publisher`, `worker`,
+`external-sim`, `compute`, два `executor`, PostgreSQL і Kafka; міграції та теми створюються самі):
 
 ```bash
 cp .env.example .env
@@ -349,6 +399,7 @@ docker compose down
 | http://localhost:8080 | Web API через nginx |
 | http://localhost:8001, http://localhost:8002 | `app-a`, `app-b` напряму |
 | http://localhost:8000 | DPC API (`compute`) |
+| http://localhost:8090 | симулятор платіжного шлюзу |
 | `localhost:5432` | PostgreSQL (`app` / `app`, база `app`) |
 | `localhost:9094` | Kafka з хоста |
 
@@ -379,6 +430,11 @@ docker compose down
 | Web О3.2. Доступ і функція персоналу | `bookings.service.ts`, `catalog/closing.service.ts` | `make integration-test` |
 | Web О3.3. Захист браузерних запитів | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, сторонній сайт |
 | Web О3.4. Вхід і доступ у клієнті | `frontend/app/` | клієнт на :8081 |
+| Web О4.1. Асинхронна операція | `backend/src/payments/operations.*` | `make integration-test` |
+| Web О4.2. Вихідні події | `platform/outbox.ts`, `payments/publish-batch.ts` | `make integration-test` |
+| Web О4.3. Обробник події | `payments/prepayment-handler.ts`, `backend/src/simulator/` | `make integration-test` |
+| Web О4.4. Відновлення після відмов | ті самі, `platform/faults.ts` | дослід ЛР4, `results/web-lab4/` |
+| Web О4.5. Клієнт операції | `frontend/lib/operation.ts`, `app/prepayment.tsx` | `cd frontend && npm test`; клієнт на :8081 |
 | DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
 | DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
 | DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |
@@ -401,6 +457,9 @@ docker compose down
   як ESM, і Jest запускає її тільки з експериментальним прапорцем Node.
 - Замість кластера Ray — Kafka та копії сервісу `executor`: задачі Ray пишуться лише на Python
   або Java, а сервіс — TypeScript. Відповідність механізмів — у розділі про чергу каналів.
+- Симулятор зовнішньої системи переписано на TypeScript; маршрут `/charge` з картки.
+- Опису подій AsyncAPI немає: це додатковий пункт Д4.2; події перелічено в
+  [docs/architecture.md](docs/architecture.md).
 - Один `compose.yaml` і один Kafka (`kafka`) для обох частин; сервіс DPC `api` називається
   `compute`.
 - Порти опубліковано лише на `127.0.0.1`, бо стенд використовує відомі паролі розробки.
