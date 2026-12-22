@@ -14,6 +14,7 @@ import {
 import { addDays, money } from '../lib/format';
 import { AccessCheck } from './access-check';
 import { LoginForm } from './login-form';
+import { Prepayment } from './prepayment';
 import { ProblemView } from './problem-view';
 
 const API_URL = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:8080';
@@ -74,7 +75,20 @@ export default function Page() {
     setAvailability([]);
   }, []);
 
-  /** Runs one action of the user; its failure is shown as Problem Details. */
+  /** Shows a failure as Problem Details. */
+  const report = useCallback(
+    (error: unknown) => {
+      const found = toProblem(error);
+      setProblem(found);
+      // the session has ended: ask to log in again
+      if (found.status === 401) {
+        forget();
+      }
+    },
+    [forget],
+  );
+
+  /** Runs one action of the user; its failure is shown. */
   const act = useCallback(
     async (work: () => Promise<void>) => {
       setBusy(true);
@@ -82,17 +96,12 @@ export default function Page() {
       try {
         await work();
       } catch (error) {
-        const found = toProblem(error);
-        setProblem(found);
-        // the session has ended: ask to log in again
-        if (found.status === 401) {
-          forget();
-        }
+        report(error);
       } finally {
         setBusy(false);
       }
     },
-    [forget],
+    [report],
   );
 
   useEffect(() => {
@@ -298,6 +307,12 @@ export default function Page() {
                     <td>{money(booking.total_minor, booking.currency)}</td>
                     <td>{STATUS[booking.status] ?? booking.status}</td>
                     <td>
+                      <Prepayment
+                        api={api}
+                        booking={booking}
+                        onFinished={refresh}
+                        onError={report}
+                      />
                       {(booking.status === 'held' || booking.status === 'confirmed') && (
                         <button
                           type="button"

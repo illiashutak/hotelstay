@@ -56,6 +56,20 @@ export interface Closing {
   affected_bookings: number;
 }
 
+export type OperationStatus = 'pending' | 'running' | 'succeeded' | 'failed';
+
+export interface Operation {
+  id: string;
+  status: OperationStatus;
+  result: { reason?: string; refund_required?: boolean } | null;
+}
+
+/** An operation as it was read, with the pause the server asks for before the next look. */
+export interface OperationState {
+  operation: Operation;
+  retryAfter?: number;
+}
+
 export interface NewBooking {
   room_type_id: string;
   check_in: string;
@@ -82,15 +96,20 @@ export class ApiError extends Error {
   }
 }
 
-/** The attempts ran out: the booking may or may not exist. */
+const UNKNOWN_BOOKING =
+  'Сервер не підтвердив, чи створено бронювання. Натисніть «Забронювати» ще раз із тими ' +
+  'самими даними: повтор матиме той самий ключ і не створить другого бронювання.';
+const UNKNOWN_PREPAYMENT =
+  'Сервер не підтвердив, чи почато передоплату. Натисніть «Передоплатити» ще раз: повтор ' +
+  'матиме той самий ключ і не почне другої.';
+
+/** The attempts ran out: what was asked for may or may not have happened. */
 export class ResultUnknownError extends ApiError {
-  constructor(last: Problem) {
+  constructor(last: Problem, detail = UNKNOWN_BOOKING) {
     super({
       status: last.status,
       title: 'Результат невідомий',
-      detail:
-        'Сервер не підтвердив, чи створено бронювання. Натисніть «Забронювати» ще раз із тими ' +
-        'самими даними: повтор матиме той самий ключ і не створить другого бронювання.',
+      detail,
       requestId: last.requestId,
     });
   }
@@ -116,15 +135,17 @@ export function createApi(
   send: Fetch = (url, init) => fetch(url, init),
   policy: RetryPolicy = DEFAULT_POLICY,
 ) {
-  async function call<T>(
+  interface Init {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  }
+
+  async function exchange<T>(
     path: string,
-    init: {
-      method?: string;
-      body?: unknown;
-      headers?: Record<string, string>;
-      signal?: AbortSignal;
-    } = {},
-  ): Promise<T> {
+    init: Init = {},
+  ): Promise<{ body: T; retryAfter?: number }> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init.headers,
@@ -147,15 +168,24 @@ export function createApi(
       throw new ApiError(await readProblem(response));
     }
     if (response.status === 204) {
-      return undefined as T;
+      return { body: undefined as T };
     }
     try {
-      return (await response.json()) as T;
+      return { body: (await response.json()) as T, ...retryAfterHeader(response) };
     } catch {
       // the connection broke in the middle of the answer
       throw noAnswer();
     }
   }
+
+  async function call<T>(path: string, init: Init = {}): Promise<T> {
+    return (await exchange<T>(path, init)).body;
+  }
+
+  const state = ({ body, ...pause }: { body: Operation; retryAfter?: number }): OperationState => ({
+    operation: body,
+    ...pause,
+  });
 
   return {
     login(login: string, password: string): Promise<Session> {
@@ -206,6 +236,27 @@ export function createApi(
         (error) => new ResultUnknownError((error as ApiError).problem),
         policy,
       );
+    },
+
+    /** Starts a prepayment; every attempt carries the same key, so it starts at most once. */
+    prepay(bookingId: string, idempotencyKey: string): Promise<OperationState> {
+      return withRetries(
+        async (signal) =>
+          state(
+            await exchange<Operation>(`/v1/bookings/${encodeURIComponent(bookingId)}/prepayments`, {
+              method: 'POST',
+              headers: { 'Idempotency-Key': idempotencyKey },
+              signal,
+            }),
+          ),
+        retryAfterMs,
+        (error) => new ResultUnknownError((error as ApiError).problem, UNKNOWN_PREPAYMENT),
+        policy,
+      );
+    },
+
+    async operation(id: string): Promise<OperationState> {
+      return state(await exchange<Operation>(`/v1/operations/${encodeURIComponent(id)}`));
     },
 
     cancel(id: string): Promise<Booking> {
