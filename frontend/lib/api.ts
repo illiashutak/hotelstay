@@ -70,6 +70,13 @@ export interface OperationState {
   retryAfter?: number;
 }
 
+export interface Notification {
+  position: number;
+  kind: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface NewBooking {
   room_type_id: string;
   check_in: string;
@@ -257,6 +264,20 @@ export function createApi(
 
     async operation(id: string): Promise<OperationState> {
       return state(await exchange<Operation>(`/v1/operations/${encodeURIComponent(id)}`));
+    },
+
+    async notificationsHead(): Promise<number> {
+      return (await call<{ position: number }>('/v1/me/notifications/head')).position;
+    },
+
+    async notifications(after: number): Promise<Notification[]> {
+      const query = new URLSearchParams({ after: String(after), limit: '100' }).toString();
+      return (await call<{ items: Notification[] }>(`/v1/me/notifications?${query}`)).items;
+    },
+
+    /** A one-time ticket of the WebSocket channel. */
+    async wsTicket(): Promise<string> {
+      return (await call<{ ticket: string }>('/v1/ws-tickets', { method: 'POST' })).ticket;
     },
 
     cancel(id: string): Promise<Booking> {

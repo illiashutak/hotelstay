@@ -14,6 +14,7 @@ import {
 import { addDays, money } from '../lib/format';
 import { AccessCheck } from './access-check';
 import { LoginForm } from './login-form';
+import { Notifications } from './notifications';
 import { Prepayment } from './prepayment';
 import { ProblemView } from './problem-view';
 
@@ -189,6 +190,14 @@ export default function Page() {
               Вийти
             </button>
           </p>
+
+          <Notifications
+            api={api}
+            url={API_URL}
+            roomTypes={roomTypeNames}
+            onArrival={() => void api.bookings().then(setBookings, report)}
+            onSessionEnded={forget}
+          />
 
           <h2>Нове бронювання</h2>
           <form onSubmit={book}>
