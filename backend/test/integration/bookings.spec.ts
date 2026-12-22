@@ -330,7 +330,7 @@ describe('bookings on PostgreSQL', () => {
     // the routes of login and access are checked by access.spec.ts
     // checked by prepayments.spec.ts, notifications.spec.ts, access.spec.ts and the stand tests
     const elsewhere = [
-      ...['createPrepayment', 'getOperation', 'getHealth', 'getMe', 'login', 'logout'],
+      ...['createPrepayment', 'getOperation', 'getHealth', 'getReady', 'getMe', 'login', 'logout'],
       ...['createWsTicket', 'listNotifications', 'getNotificationsHead'],
       'openNotificationChannel',
     ];

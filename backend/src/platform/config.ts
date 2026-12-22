@@ -63,6 +63,9 @@ export interface AppConfig {
   leaseTtlSeconds: number;
   /** `off` removes the generation check of the resource, for the experiment of item O6.3 only. */
   fencing: 'on' | 'off';
+  /** After SIGTERM: how long requests are still served, then how long started ones may run. */
+  shutdownDrainMs: number;
+  shutdownTimeoutMs: number;
   /** Pause of the publisher when the outbox is empty. */
   outboxPollMs: number;
   /** The payment gateway and the longest wait for one answer of it. */
@@ -193,6 +196,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     // the manual allows at most 5 seconds
     leaseTtlSeconds: integer('LEASE_TTL_S', 5, 1),
     fencing,
+    shutdownDrainMs: integer('SHUTDOWN_DRAIN_MS', 0, 0),
+    shutdownTimeoutMs: integer('SHUTDOWN_TIMEOUT_MS', 10_000, 100),
     outboxPollMs: integer('OUTBOX_POLL_MS', 500, 10),
     gatewayUrl,
     gatewayTimeoutMs: integer('GATEWAY_TIMEOUT_MS', 10_000, 100),

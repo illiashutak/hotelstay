@@ -50,6 +50,28 @@ paths:
               examples:
                 alive:
                   value: { status: ok, instance: compute }
+  /ready:
+    get:
+      tags: [service]
+      operationId: getReady
+      summary: Готовність приймати запити (база доступна, процес не завершується)
+      security: []
+      responses:
+        '200':
+          description: Готовий
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, instance]
+                properties:
+                  status: { type: string, const: ready }
+                  instance: { type: string }
+        '503':
+          description: База недоступна або процес завершується
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /metrics:
     get:
       tags: [service]

@@ -1,6 +1,7 @@
-import { Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Module, type OnApplicationShutdown, Optional } from '@nestjs/common';
 import { Pool, type PoolClient, type QueryResultRow, types } from 'pg';
 import { APP_CONFIG, type AppConfig } from './config';
+import { Readiness } from './readiness';
 
 // Calendar dates stay strings: a Date would shift them by the time zone of the process.
 types.setTypeParser(types.builtins.DATE, (value) => value);
@@ -13,7 +14,9 @@ export type Queryable = Pick<PoolClient, 'query'>;
 export class Database implements OnApplicationShutdown {
   private readonly pool: Pool;
 
-  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+  constructor(@Inject(APP_CONFIG) config: AppConfig, @Optional() readiness?: Readiness) {
+    // scripts and tests use the database without an application around it
+    readiness?.require(() => this.query('SELECT 1'));
     this.pool = new Pool({
       connectionString: config.databaseUrl,
       connectionTimeoutMillis: 5000,

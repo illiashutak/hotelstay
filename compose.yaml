@@ -8,6 +8,8 @@ x-backend: &backend
   image: hotelstay-backend:${APP_TAG:-dev}
   profiles: [core]
   restart: unless-stopped
+  # SIGKILL only after the drain and the time for started requests
+  stop_grace_period: 20s
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -81,6 +83,7 @@ services:
     environment:
       ROLE: api
       INSTANCE: app-a
+      SHUTDOWN_DRAIN_MS: ${SHUTDOWN_DRAIN_MS:-2000}
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
@@ -97,6 +100,7 @@ services:
     environment:
       ROLE: api
       INSTANCE: app-b
+      SHUTDOWN_DRAIN_MS: ${SHUTDOWN_DRAIN_MS:-2000}
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-1800}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
@@ -259,6 +263,7 @@ services:
     environment:
       ROLE: gateway
       INSTANCE: gateway-a
+      SHUTDOWN_DRAIN_MS: ${SHUTDOWN_DRAIN_MS:-2000}
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       KAFKA_BOOTSTRAP: kafka:9092
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
@@ -276,6 +281,7 @@ services:
     environment:
       ROLE: gateway
       INSTANCE: gateway-b
+      SHUTDOWN_DRAIN_MS: ${SHUTDOWN_DRAIN_MS:-2000}
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       KAFKA_BOOTSTRAP: kafka:9092
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}

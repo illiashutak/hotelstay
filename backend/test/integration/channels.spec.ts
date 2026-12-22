@@ -321,7 +321,7 @@ describe('partner channel bookings on PostgreSQL', () => {
     // the report and the panel by analytics.spec.ts
     expect(contract.uncovered().sort()).toEqual(
       [
-        ...['applyChannelEffect', 'getCompute', 'getHealth', 'startCompute'],
+        ...['applyChannelEffect', 'getCompute', 'getHealth', 'getReady', 'startCompute'],
         ...['refreshReport', 'getReport', 'getReportReference', 'getPanel', 'getPanelBatch'],
         // and the room allocator by allocation.spec.ts
         ...['getCoordinator', 'getHistory', 'checkHistory', 'registerGeneration'],

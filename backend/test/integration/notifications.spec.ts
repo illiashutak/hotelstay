@@ -260,11 +260,29 @@ describe('notifications', () => {
       staying.socket.close();
     });
 
-    it('close with 1012 when stopping', async () => {
-      const spare = await startApp({ ...env, ROLE: 'gateway', INSTANCE: `gateway-c-${run}` });
-      const connected = await channel(spare, await logIn());
-      await spare.close();
-      expect(await connected.closed).toBe(1012);
+    it('are refused while a gateway stops, and closed one by one with 1012', async () => {
+      const spare = await startApp({
+        ...env,
+        ROLE: 'gateway',
+        INSTANCE: `gateway-c-${run}`,
+        SHUTDOWN_DRAIN_MS: '400',
+      });
+      const guest = await logIn();
+      const closedAt: number[] = [];
+      const codes: Promise<number>[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const connected = await channel(spare, guest);
+        codes.push(connected.closed.finally(() => closedAt.push(Date.now())));
+      }
+      const late = await ticket(guest);
+
+      const stopping = spare.close();
+      await sleep(20);
+      expect(await open(spare, late)).toBe(503);
+      expect(await Promise.all(codes)).toEqual([1012, 1012, 1012, 1012]);
+      await stopping;
+      // four connections over a drain of 400 ms: one every 100 ms, not all at once
+      expect(Math.max(...closedAt) - Math.min(...closedAt)).toBeGreaterThanOrEqual(200);
     });
   });
 });

@@ -6,6 +6,7 @@
  */
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -20,6 +21,7 @@ import { Database } from '../platform/database';
 import { JsonLogger } from '../platform/json-logger';
 import { createKafka } from '../platform/kafka';
 import type { DomainEvent } from '../platform/outbox';
+import { Readiness } from '../platform/readiness';
 import type { Notification } from './notification';
 import { secretHash } from './notifications.service';
 
@@ -32,6 +34,8 @@ interface Connection {
 const SESSION_CHECK_MS = 1000;
 /** How long a stop waits for a client to answer the closing frame. */
 const CLOSE_WAIT_MS = 500;
+/** A stop closes the connections one after another, at most this far apart. */
+const CLOSE_STEP_MS = 100;
 
 @Injectable()
 export class NotificationGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -45,6 +49,7 @@ export class NotificationGateway implements OnApplicationBootstrap, BeforeApplic
     private readonly database: Database,
     private readonly logger: JsonLogger,
     private readonly adapter: HttpAdapterHost,
+    private readonly readiness: Readiness,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -76,24 +81,31 @@ export class NotificationGateway implements OnApplicationBootstrap, BeforeApplic
     this.sessionCheck = setInterval(() => void this.closeEndedSessions(), SESSION_CHECK_MS);
   }
 
+  /**
+   * Refuses new connections, then closes the open ones with 1012 spread over the drain, so their
+   * clients do not all come back to the other gateway at the same moment.
+   */
   async beforeApplicationShutdown(): Promise<void> {
+    const drained = this.readiness.drain();
     clearInterval(this.sessionCheck);
-    const closing = [...this.connections.keys()].map(
-      (socket) =>
-        new Promise<void>((resolve) => {
-          const cut = setTimeout(() => socket.terminate(), CLOSE_WAIT_MS);
-          socket.once('close', () => {
-            clearTimeout(cut);
-            resolve();
-          });
-          socket.close(1012, 'service restart');
-        }),
-    );
-    await Promise.all([...closing, this.consumer?.disconnect()]);
+    const sockets = [...this.connections.keys()];
+    const step = Math.min(CLOSE_STEP_MS, this.config.shutdownDrainMs / (sockets.length || 1));
+    const closing: Promise<void>[] = [];
+    for (const socket of sockets) {
+      closing.push(closeForRestart(socket));
+      await sleep(step);
+    }
+    await Promise.all([...closing, drained]);
+    // only now: the connections that waited for their turn still got their notifications
+    await this.consumer?.disconnect();
   }
 
   private async accept(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://gateway');
+    if (this.readiness.draining) {
+      refuse(socket, 503, 'Service Unavailable');
+      return;
+    }
     if (url.pathname !== '/v1/ws') {
       refuse(socket, 404, 'Not Found');
       return;
@@ -178,6 +190,21 @@ export class NotificationGateway implements OnApplicationBootstrap, BeforeApplic
       this.logger.warn(`sessions not checked: ${String(error)}`);
     }
   }
+}
+
+/** Sends 1012 and waits for the answer of the client, but not for ever. */
+function closeForRestart(socket: WebSocket): Promise<void> {
+  if (socket.readyState === socket.CLOSED) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const cut = setTimeout(() => socket.terminate(), CLOSE_WAIT_MS);
+    socket.once('close', () => {
+      clearTimeout(cut);
+      resolve();
+    });
+    socket.close(1012, 'service restart');
+  });
 }
 
 function refuse(socket: Duplex, status: number, title: string): void {

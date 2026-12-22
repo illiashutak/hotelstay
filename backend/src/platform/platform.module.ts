@@ -4,6 +4,7 @@ import { APP_CONFIG, type AppConfig } from './config';
 import { HealthController } from './health.controller';
 import { JsonLogger } from './json-logger';
 import { Metrics } from './metrics';
+import { Readiness } from './readiness';
 
 @Module({})
 export class PlatformModule {
@@ -17,8 +18,9 @@ export class PlatformModule {
         { provide: JsonLogger, useValue: new JsonLogger(config.instance) },
         { provide: Metrics, useValue: new Metrics() },
         Faults,
+        Readiness,
       ],
-      exports: [APP_CONFIG, JsonLogger, Metrics, Faults],
+      exports: [APP_CONFIG, JsonLogger, Metrics, Faults, Readiness],
     };
   }
 }
