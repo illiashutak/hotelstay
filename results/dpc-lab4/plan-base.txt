@@ -1,0 +1,16 @@
+*(5) Project [hotel_id#1, name#7, currency#9, rooms#10, month#15, room_nights#16L, revenue_minor#17L, capacity_nights#28, (cast(revenue_minor#17L as double) / cast(room_nights#16L as double)) AS avg_price_minor#29, (cast(room_nights#16L as double) / cast(capacity_nights#28 as double)) AS occupancy#30]
++- *(5) HashAggregate(keys=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#31], functions=[count(1), sum(price_minor#5L)], output=[hotel_id#1, name#7, currency#9, rooms#10, month#15, room_nights#16L, revenue_minor#17L, capacity_nights#28])
+   +- *(5) HashAggregate(keys=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#31], functions=[partial_count(1), partial_sum(price_minor#5L)], output=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#31, count#34L, sum#35L])
+      +- *(5) Project [hotel_id#1, price_minor#5L, name#7, currency#9, rooms#10, date_format(cast(night#12 as timestamp), yyyy-MM, Some(UTC)) AS _groupingexpression#31]
+         +- *(5) SortMergeJoin [hotel_id#1], [hotel_id#6], Inner
+            :- *(2) Sort [hotel_id#1 ASC NULLS FIRST], false, 0
+            :  +- Exchange hashpartitioning(hotel_id#1, 16), ENSURE_REQUIREMENTS, [plan_id=73]
+            :     +- *(1) Generate explode(sequence(check_in#3, date_add(check_in#3, (nights#4 - 1)), None, Some(UTC))), [hotel_id#1, price_minor#5L], false, [night#12]
+            :        +- *(1) Filter isnotnull(hotel_id#1)
+            :           +- *(1) ColumnarToRow
+            :              +- FileScan parquet [hotel_id#1,check_in#3,nights#4,price_minor#5L] Batched: true, DataFilters: [isnotnull(hotel_id#1)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/data/bench/history.parquet], PartitionFilters: [], PushedFilters: [IsNotNull(hotel_id)], ReadSchema: struct<hotel_id:string,check_in:date,nights:int,price_minor:bigint>
+            +- *(4) Sort [hotel_id#6 ASC NULLS FIRST], false, 0
+               +- Exchange hashpartitioning(hotel_id#6, 16), ENSURE_REQUIREMENTS, [plan_id=82]
+                  +- *(3) Filter isnotnull(hotel_id#6)
+                     +- *(3) ColumnarToRow
+                        +- FileScan parquet [hotel_id#6,name#7,currency#9,rooms#10] Batched: true, DataFilters: [isnotnull(hotel_id#6)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/data/bench/hotels.parquet], PartitionFilters: [], PushedFilters: [IsNotNull(hotel_id)], ReadSchema: struct<hotel_id:string,name:string,currency:string,rooms:int>

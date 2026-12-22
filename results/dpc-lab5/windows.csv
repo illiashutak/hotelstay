@@ -1,0 +1,18 @@
+run,window,check_ins,appeared_after_step,event_delay_min,wall_ms
+wide,h-kyiv 10:00,4,7,90,2515
+wide,h-lisbon 10:00,1,7,90,2515
+wide,h-kyiv 11:00,2,7,30,2515
+wide,h-lisbon 11:00,1,7,30,2515
+wide,h-lviv 11:00,1,7,30,2515
+wide,h-lviv 12:00,1,9,60,2621
+narrow,h-kyiv 10:00,3,4,20,3022
+narrow,h-lisbon 10:00,1,4,20,3022
+narrow,h-kyiv 11:00,2,7,30,2520
+narrow,h-lviv 11:00,1,7,30,2520
+narrow,h-lviv 12:00,1,9,60,2632
+recovery,h-kyiv 10:00,4,7,90,2887
+recovery,h-lisbon 10:00,1,7,90,2887
+recovery,h-kyiv 11:00,2,7,30,2887
+recovery,h-lisbon 11:00,1,7,30,2887
+recovery,h-lviv 11:00,1,7,30,2887
+recovery,h-lviv 12:00,1,9,60,2640

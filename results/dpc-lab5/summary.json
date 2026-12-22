@@ -1,0 +1,141 @@
+{
+  "wide": {
+    "run": "lab5-wide-a52c3ed1",
+    "watermark_minutes": 30,
+    "events_sent": 14,
+    "distinct_events": 12,
+    "dropped_by_watermark": 1,
+    "dropped_share": 0.071,
+    "windows": {
+      "h-kyiv 10:00": 4,
+      "h-kyiv 11:00": 2,
+      "h-lisbon 10:00": 1,
+      "h-lisbon 11:00": 1,
+      "h-lviv 11:00": 1,
+      "h-lviv 12:00": 1
+    },
+    "batch": {
+      "h-kyiv 10:00": 4,
+      "h-kyiv 11:00": 2,
+      "h-lisbon 10:00": 1,
+      "h-lisbon 11:00": 1,
+      "h-lviv 11:00": 1,
+      "h-lviv 12:00": 1
+    },
+    "equal_to_batch": true,
+    "appeared": [
+      {
+        "window": "h-kyiv 10:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2515,
+        "event_delay_min": 90
+      },
+      {
+        "window": "h-lisbon 10:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2515,
+        "event_delay_min": 90
+      },
+      {
+        "window": "h-kyiv 11:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2515,
+        "event_delay_min": 30
+      },
+      {
+        "window": "h-lisbon 11:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2515,
+        "event_delay_min": 30
+      },
+      {
+        "window": "h-lviv 11:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2515,
+        "event_delay_min": 30
+      },
+      {
+        "window": "h-lviv 12:00",
+        "step": 9,
+        "latest_event": "2027-03-01T14:00:00Z",
+        "wall_ms": 2621,
+        "event_delay_min": 60
+      }
+    ]
+  },
+  "narrow": {
+    "run": "lab5-narrow-79891317",
+    "watermark_minutes": 5,
+    "events_sent": 14,
+    "distinct_events": 12,
+    "dropped_by_watermark": 3,
+    "dropped_share": 0.214,
+    "windows": {
+      "h-kyiv 10:00": 3,
+      "h-kyiv 11:00": 2,
+      "h-lisbon 10:00": 1,
+      "h-lviv 11:00": 1,
+      "h-lviv 12:00": 1
+    },
+    "batch": {
+      "h-kyiv 10:00": 4,
+      "h-kyiv 11:00": 2,
+      "h-lisbon 10:00": 1,
+      "h-lisbon 11:00": 1,
+      "h-lviv 11:00": 1,
+      "h-lviv 12:00": 1
+    },
+    "equal_to_batch": false,
+    "appeared": [
+      {
+        "window": "h-kyiv 10:00",
+        "step": 4,
+        "latest_event": "2027-03-01T11:20:00Z",
+        "wall_ms": 3022,
+        "event_delay_min": 20
+      },
+      {
+        "window": "h-lisbon 10:00",
+        "step": 4,
+        "latest_event": "2027-03-01T11:20:00Z",
+        "wall_ms": 3022,
+        "event_delay_min": 20
+      },
+      {
+        "window": "h-kyiv 11:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2520,
+        "event_delay_min": 30
+      },
+      {
+        "window": "h-lviv 11:00",
+        "step": 7,
+        "latest_event": "2027-03-01T12:30:00Z",
+        "wall_ms": 2520,
+        "event_delay_min": 30
+      },
+      {
+        "window": "h-lviv 12:00",
+        "step": 9,
+        "latest_event": "2027-03-01T14:00:00Z",
+        "wall_ms": 2632,
+        "event_delay_min": 60
+      }
+    ]
+  },
+  "recovery": {
+    "fault_batch_id": 11,
+    "writes_of_that_batch": 2,
+    "container_killed": true,
+    "stream_starts": 3,
+    "rows": 6,
+    "distinct_keys": 6,
+    "equal_to_run_without_failures": true
+  }
+}

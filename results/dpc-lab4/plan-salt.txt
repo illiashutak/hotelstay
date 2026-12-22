@@ -1,0 +1,19 @@
+*(6) Project [hotel_id#1, name#7, currency#9, rooms#10, month#18, room_nights#19L, revenue_minor#20L, capacity_nights#32, (cast(revenue_minor#20L as double) / cast(room_nights#19L as double)) AS avg_price_minor#33, (cast(room_nights#19L as double) / cast(capacity_nights#32 as double)) AS occupancy#34]
++- *(6) HashAggregate(keys=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#35], functions=[count(1), sum(price_minor#5L)], output=[hotel_id#1, name#7, currency#9, rooms#10, month#18, room_nights#19L, revenue_minor#20L, capacity_nights#32])
+   +- Exchange hashpartitioning(hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#35, 16), ENSURE_REQUIREMENTS, [plan_id=108]
+      +- *(5) HashAggregate(keys=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#35], functions=[partial_count(1), partial_sum(price_minor#5L)], output=[hotel_id#1, name#7, currency#9, rooms#10, _groupingexpression#35, count#38L, sum#39L])
+         +- *(5) Project [hotel_id#1, price_minor#5L, name#7, currency#9, rooms#10, date_format(cast(night#12 as timestamp), yyyy-MM, Some(UTC)) AS _groupingexpression#35]
+            +- *(5) SortMergeJoin [hotel_id#1, salt#14], [hotel_id#6, salt#17], Inner
+               :- *(2) Sort [hotel_id#1 ASC NULLS FIRST, salt#14 ASC NULLS FIRST], false, 0
+               :  +- Exchange hashpartitioning(hotel_id#1, salt#14, 16), ENSURE_REQUIREMENTS, [plan_id=89]
+               :     +- *(1) Project [hotel_id#1, price_minor#5L, night#12, pmod(hash(booking_id#0, 42), 8) AS salt#14]
+               :        +- *(1) Generate explode(sequence(check_in#3, date_add(check_in#3, (nights#4 - 1)), None, Some(UTC))), [booking_id#0, hotel_id#1, price_minor#5L], false, [night#12]
+               :           +- *(1) Filter (isnotnull(hotel_id#1) AND isnotnull(pmod(hash(booking_id#0, 42), 8)))
+               :              +- *(1) ColumnarToRow
+               :                 +- FileScan parquet [booking_id#0,hotel_id#1,check_in#3,nights#4,price_minor#5L] Batched: true, DataFilters: [isnotnull(hotel_id#1), isnotnull(pmod(hash(booking_id#0, 42), 8))], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/data/bench/history.parquet], PartitionFilters: [], PushedFilters: [IsNotNull(hotel_id)], ReadSchema: struct<booking_id:string,hotel_id:string,check_in:date,nights:int,price_minor:bigint>
+               +- *(4) Sort [hotel_id#6 ASC NULLS FIRST, salt#17 ASC NULLS FIRST], false, 0
+                  +- Exchange hashpartitioning(hotel_id#6, salt#17, 16), ENSURE_REQUIREMENTS, [plan_id=99]
+                     +- *(3) Generate explode(org.apache.spark.sql.catalyst.expressions.UnsafeArrayData@7a50b5f7), [hotel_id#6, name#7, currency#9, rooms#10], false, [salt#17]
+                        +- *(3) Filter isnotnull(hotel_id#6)
+                           +- *(3) ColumnarToRow
+                              +- FileScan parquet [hotel_id#6,name#7,currency#9,rooms#10] Batched: true, DataFilters: [isnotnull(hotel_id#6)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/data/bench/hotels.parquet], PartitionFilters: [], PushedFilters: [IsNotNull(hotel_id)], ReadSchema: struct<hotel_id:string,name:string,currency:string,rooms:int>

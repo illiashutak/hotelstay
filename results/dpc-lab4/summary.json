@@ -1,0 +1,51 @@
+{
+  "data": {
+    "rows": 2000000,
+    "seed": 2027,
+    "hot_key": "h-ski",
+    "hot_share": 0.2998,
+    "room_nights": 5221765,
+    "parquet_bytes": 17174222,
+    "csv_bytes": 108723192,
+    "csv_sha256": "26b7cd92a7a841f1263ec703b5c2808716b5c8382c9c6dd1f5d31b24429ea3c7"
+  },
+  "report_rows": 96,
+  "join_records": 5221773,
+  "base": {
+    "largest_task_share": 0.3,
+    "empty_tasks": 8,
+    "join_tasks": 16,
+    "largest_task_ms": 1016,
+    "median_task_ms": 212,
+    "stage_ms": 2029,
+    "job_ms": 4725,
+    "job_ms_all": [
+      4733,
+      4656,
+      4725
+    ],
+    "differences": 0
+  },
+  "salt": {
+    "largest_task_share": 0.2,
+    "empty_tasks": 0,
+    "join_tasks": 16,
+    "largest_task_ms": 765,
+    "median_task_ms": 175,
+    "stage_ms": 2220,
+    "job_ms": 5338,
+    "job_ms_all": [
+      5306,
+      5558,
+      5338
+    ],
+    "differences": 0
+  },
+  "executor_loss": {
+    "executors_removed": 1,
+    "failed_tasks": 1,
+    "job_ms": 4855,
+    "join_tasks_succeeded": 16,
+    "differences": 0
+  }
+}
