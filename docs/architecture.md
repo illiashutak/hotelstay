@@ -25,6 +25,11 @@ flowchart TD
   browser -->|/v1/ws| nginx
   nginx --> gw
   gw -->|квитки й сесії| pg
+  compute -->|POST /jobs| runner[spark-runner]
+  runner --> spark[(Spark · master і 2 workers)]
+  stream[stream] --> spark
+  kafka -->|stay-events| stream
+  stream -->|вікна| pg
   migrate[migrate] -->|SQL-міграції| pg
 ```
 
@@ -250,6 +255,33 @@ sequenceDiagram
 спершу підписується й накопичує кадри, потім читає межу та історію до неї, після чого застосовує
 накопичене; позицію, не більшу за вже застосовану, пропускає, а дірку дочитує зі стрічки. Після
 розриву підключається знову (пауза 0,5–8 с) і читає від останньої застосованої позиції.
+
+## Аналітика: звіт і потік
+
+<!-- diagram: analytics -->
+```mermaid
+flowchart TB
+  refresh["POST /v1/reports/main/refresh"] --> runner["spark-runner<br/>report.py"]
+  gen["generate_history.py<br/>seed 2027"] --> data[("/data/report<br/>CSV і Parquet")]
+  data --> runner
+  runner --> out[("/data/reports/main.json")]
+  out --> get["GET /v1/reports/main"]
+  data --> ref["GET .../reference<br/>без Spark"]
+  events[("stay-events")] --> stream["stream.py<br/>watermark, повтори,<br/>вікна 1 год"]
+  stream -->|foreachBatch| windows[("panel_window")]
+  windows --> panel["GET /v1/panel"]
+  events --> batch["GET /v1/panel/batch<br/>уся тема одразу"]
+```
+
+Spark, запускач і потокова задача — один образ (`analytics/`), єдиний Python проєкту. Спільний
+том `analytics` несе набори даних, опублікований звіт, журнали подій і контрольні точки;
+`compute` читає його лише на читання. Звіт публікується перейменуванням файлу, тому читач бачить
+попередній або новий повністю. Ночі бронювання розгортаються по одній, з'єднуються з довідником
+готелів і групуються за готелем і місяцем; середня ціна й завантаженість обчислюються із
+загальних сум.
+
+Мікропакет потоку, перерваний після запису, Spark виконує ще раз з тих самих зсувів; приймач
+замінює рядок за ключем `(stream, hotel_id, window_start)`, тож повтор нічого не додає.
 
 ## Повтор бронювання після втраченої відповіді
 

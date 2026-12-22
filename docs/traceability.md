@@ -41,3 +41,13 @@
 | DPC | О3.2 | `channels/channel-queue.ts` | `node experiments/dpc-lab3/run.mjs`, `make integration-test` | за виклику 2 с незавершених і відставання — не більше 8; без ліміту — 67 |
 | DPC | О3.3 | `channels/channel-store.ts` (`applyEffect`), `006_channel_effects.sql` | `make integration-test` | 8 одночасних доставок — одне бронювання, `deliveries=8`; повтор — те саме рішення |
 | DPC | О3.4 | `executor/task-executor.ts`, `platform/faults.ts` | `node experiments/dpc-lab3/run.mjs` | 5 раундів: дві спроби, `deliveries=2`, одне бронювання, інваріант дотримано |
+| DPC | О4.1 | `analytics/jobs/generate_history.py` | `node experiments/dpc-lab4/run.mjs` | 2 000 000 рядків, 17 МБ Parquet, seed 2027, гарячий ключ 29,98 % |
+| DPC | О4.2 | `analytics/jobs/report.py`, `backend/src/analytics/report.service.ts` | `make integration-test`, `npm run test:stand` | запуск 202, другий — 409; 96 рядків |
+| DPC | О4.3 | `backend/src/analytics/report-reference.ts` | ті самі | 0 розбіжностей на 20 000 і 2 000 000 рядків |
+| DPC | О4.4 | `report.py` (`--salt`) | `node experiments/dpc-lab4/run.mjs` | без солі задача читає 30 % записів, із сіллю 8 — 20 %; час задачі не поменшав (4,7 → 5,3 с) |
+| DPC | О4.5 | ті самі | той самий | після `kill` процесу виконавця задача завершилась, звіт дорівнює еталону |
+| DPC | О5.1 | `analytics/jobs/stream.py` | `node experiments/dpc-lab5/run.mjs` | повтор `event_id` у межах горизонту не змінює вікон |
+| DPC | О5.2 | `stream.py`, `panel.service.ts` | `npm run test:stand`, той самий дослід | `/v1/panel` — лише фіналізовані годинні вікна |
+| DPC | О5.3 | ті самі | `node experiments/dpc-lab5/run.mjs` | за 30 хв відкинуто 1 подію (старий повтор), за 5 хв — 3, з них 2 заселення; вікно з'являється раніше |
+| DPC | О5.4 | `stream.py`, `009_panel_windows.sql` | той самий | пакет записано двічі, 6 рядків на 6 ключів, результат як без відмов |
+| DPC | О5.5 | `backend/src/analytics/windows.ts` | той самий, `make integration-test` | за 30 хв `/v1/panel` = `/v1/panel/batch` |

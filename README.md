@@ -341,18 +341,75 @@ flowchart TB
 закриває з'єднання не миттєво, а під час наступної перевірки (до 1 с); стрічка не скорочується,
 тому застарілого курсора не буває.
 
+## Пакетний звіт у Spark (DPC)
+
+Звіт картки — середня ціна ночі й завантаженість за готелями та місяцями. `POST
+/v1/reports/main/refresh` запускає задачу `analytics/jobs/report.py` через `spark-runner`
+(друга одночасна — 409), `GET /v1/reports/main` повертає стан задачі (`job.state`) і рядки,
+`GET /v1/reports/main/reference` — еталон тих самих даних без Spark. Ключі рядка — `hotel_id` і
+`month`; ночі й суми (`revenue_minor`, мінорні одиниці валюти готелю) цілі й збігаються точно,
+`avg_price_minor` і `occupancy` — з відносним допуском 1e-9.
+
+```bash
+curl -X POST http://localhost:8000/v1/reports/main/refresh -H 'Authorization: Bearer dev-token'
+```
+
+```bash
+curl http://localhost:8000/v1/reports/main -H 'Authorization: Bearer dev-token'
+```
+
+Дані створює `analytics/jobs/generate_history.py` з фіксованим seed: 8 готелів, гарячий ключ —
+гірськолижний готель `h-ski` (30 % бронювань). Набір звіту (`/data/report`, `REPORT_ROWS`,
+20 000 рядків) з'являється під час запуску `spark-runner`; великий набір для вимірювань:
+
+```bash
+docker compose exec spark-runner python /jobs/generate_history.py --rows 2000000 --out /data/bench
+```
+
+Це 2 000 000 рядків, 17 МБ Parquet, seed 2027, частка гарячого ключа 29,98 %. Перекіс і втрата
+виконавця — `node experiments/dpc-lab4/run.mjs` ([умови й прогноз](experiments/dpc-lab4/README.md),
+[результати](results/dpc-lab4/summary.json)).
+
+## Потоковий розрахунок (DPC)
+
+Тема `stay-events` (одна партиція), JSON: `event_id` (стабільний ідентифікатор події),
+`booking_id`, `hotel_id`, `kind` (`check_in` або `check_out`), `event_time` (ISO 8601, UTC).
+Задача `analytics/jobs/stream.py` рахує заселення (`check_in`) готелю у фіксованих годинних вікнах
+`[початок, кінець)` за часом події.
+
+- Дозволене запізнення — `WATERMARK_MINUTES`, типово 15 хв (застаріла система готелю вивантажує
+  зміни із запізненням до 15 хв).
+- Повтори `event_id` прибирає `dropDuplicatesWithinWatermark`: горизонт усунення — те саме
+  дозволене запізнення; старіші події відкидаються як запізнілі.
+- `GET /v1/panel` повертає лише фіналізовані вікна. Вікно фіналізує подія з `event_time`, не
+  меншим за кінець вікна плюс дозволене запізнення: у дослідному наборі це остання подія
+  14:00, яка за запізнення 30 хв закриває вікно [12:00, 13:00).
+- Вікна записуються в таблицю `panel_window` вставленням або заміною за ключем «запуск, готель,
+  вікно», тому повторний мікропакет у `foreachBatch` не створює нових рядків і не додає вдруге.
+- Контрольна точка — `/data/checkpoints/<STREAM_NAME>`; якщо збережений зсув більший за кінець
+  теми (брокер втратив дані), задача скидає її й читає спочатку.
+- `GET /v1/panel/batch` обчислює ті самі вікна з усієї теми за тими самими правилами.
+
+```bash
+docker compose exec stream touch /faults/stream_after_write
+```
+
+Ця відмова зупиняє задачу після запису вікон, до фіксації мікропакета. Досліди —
+`node experiments/dpc-lab5/run.mjs` ([умови й прогноз](experiments/dpc-lab5/README.md),
+[результати](results/dpc-lab5/summary.json)).
+
 ## 4. Структура репозиторію
 
 | Шлях | Призначення |
 |---|---|
-| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/payments`, `src/notifications`, `src/simulator`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
+| `backend/` | NestJS: `src/platform`, `src/roles`, `src/inventory`, `src/catalog`, `src/bookings`, `src/accounts`, `src/payments`, `src/notifications`, `src/analytics`, `src/simulator`, `src/channels`, `src/forecast`, `src/executor`; `test/` |
 | `frontend/` | клієнт Next.js (порт 8081) |
 | `experiments/`, `results/` | сценарії дослідів і їхні вимірювання |
 | `reports/`, `tools/reports/` | тексти, шаблон і збирач PDF-звітів |
 | `contracts/` | OpenAPI Web і DPC — джерело правди для маршрутів |
 | `migrations/` | SQL-міграції |
 | `configs/` | nginx, міграції, теми Kafka, Spark |
-| `analytics/` | файли образу Spark із каркаса DPC; до Compose ще не підключені |
+| `analytics/` | образ Spark, запускач задач і задачі PySpark: генератор даних, звіт, потік |
 | `tools/` | сторінка стороннього походження; поступове оновлення з каркаса Web (ще не використовується) |
 | `docs/` | архітектура, рішення та зіставлення з пунктами лабораторних робіт |
 | `checks.yaml` | налаштування перевірки викладача |
@@ -361,13 +418,15 @@ flowchart TB
 
 Потрібні:
 
-- Docker Engine 25+ і Docker Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64);
+- Docker Engine 25+ і Docker Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64), не
+  менше 6 ГБ пам'яті для Docker (із кластером Spark);
 - Node.js 24 LTS і `make` — для тестів і лінту на хості;
 - вільні порти 8000–8002, 8080, 8081, 8090–8092, 5432, 9094.
 
 Запуск зі стандартними параметрами (піднімає nginx, `app-a`, `app-b`, `publisher`, `worker`,
-`gateway-a`, `gateway-b`, `external-sim`, `compute`, два `executor`, PostgreSQL і Kafka; міграції
-та теми створюються самі):
+`gateway-a`, `gateway-b`, `external-sim`, `compute`, два `executor`, `spark-master`,
+два `spark-worker`, `spark-runner`, `stream`, PostgreSQL і Kafka; міграції та теми створюються
+самі):
 
 ```bash
 cp .env.example .env
@@ -473,6 +532,16 @@ docker compose down
 | DPC О3.2. Ліміт незавершених | `channels/channel-queue.ts` | дослід ЛР3, `results/dpc-lab3/slowdown-*.csv` |
 | DPC О3.3. Атомарний ефект | `channels/effect-receiver.ts`, `migrations/006_channel_effects.sql` | `make integration-test` |
 | DPC О3.4. Відмова після ефекту | `executor/task-executor.ts` | дослід ЛР3, `results/dpc-lab3/fault.csv` |
+| DPC О4.1. Дані | `analytics/jobs/generate_history.py` | 2 000 000 рядків, seed, частка ключа |
+| DPC О4.2. Звіт через API | `analytics/jobs/report.py`, `backend/src/analytics/` | `make integration-test`, тест стенда |
+| DPC О4.3. Еталон | `backend/src/analytics/report-reference.ts` | тест стенда, дослід ЛР4 |
+| DPC О4.4. План і перекіс | `report.py` (`--salt`) | дослід ЛР4, `results/dpc-lab4/` |
+| DPC О4.5. Втрата виконавця | ті самі | дослід ЛР4 |
+| DPC О5.1. Події й дублікати | `analytics/jobs/stream.py` | дослід ЛР5 |
+| DPC О5.2. Вікна за часом події | `stream.py`, `GET /v1/panel` | тест стенда, дослід ЛР5 |
+| DPC О5.3. Вплив запізнення | ті самі | дослід ЛР5, `results/dpc-lab5/` |
+| DPC О5.4. Відновлення | `stream.py`, `migrations/009_panel_windows.sql` | дослід ЛР5 |
+| DPC О5.5. Порівняння з пакетним | `backend/src/analytics/windows.ts` | `make integration-test`, дослід ЛР5 |
 
 ## 7. Відмінності від каркасів
 

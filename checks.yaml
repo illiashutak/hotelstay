@@ -17,8 +17,8 @@ web:
 dpc:
   openapi: contracts/dpc.openapi.yaml
   base: http://localhost:8000
-  items: [О1.5, О2.2, О3.2]
-  services: { api: compute }
+  items: [О1.5, О2.2, О3.2, О4.1, О4.4, О4.5, О5.1, О5.3]
+  services: { api: compute, spark-worker-1: spark-worker-1, stream: stream }
   resource: { path: /v1/room-night/rt-standard, ok_field: invariant_ok }
   metrics: [queue_length, in_flight, rejected]
   # lab 2: relative tolerance, n for speed-up, modes of the shared sum
@@ -26,3 +26,14 @@ dpc:
     tolerance: 1.0e-6
     bench_n: 100000000
     modes: { param: mode, values: [none, lock, local] }
+  # lab 4: where the job state and the rows are, group keys, tolerance of averages
+  reports:
+    wait_field: job.state
+    field: rows
+    keys: [hotel_id, month]
+    tolerance: 1.0e-9
+  # lab 5: the windows of /v1/panel and /v1/panel/batch
+  panel:
+    field: windows
+    keys: [hotel_id, window_start]
+    ignore_fields: [batch_id, written_at]
