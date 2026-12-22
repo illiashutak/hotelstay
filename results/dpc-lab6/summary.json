@@ -1,0 +1,305 @@
+{
+  "transitions": [
+    {
+      "run": 1,
+      "command": "kill",
+      "from": {
+        "owner": "coordinator-b",
+        "generation": 20
+      },
+      "to": {
+        "owner": "coordinator-a",
+        "generation": 22
+      },
+      "ms": 5002
+    },
+    {
+      "run": 2,
+      "command": "kill",
+      "from": {
+        "owner": "coordinator-a",
+        "generation": 22
+      },
+      "to": {
+        "owner": "coordinator-b",
+        "generation": 24
+      },
+      "ms": 5465
+    },
+    {
+      "run": 3,
+      "command": "kill",
+      "from": {
+        "owner": "coordinator-b",
+        "generation": 24
+      },
+      "to": {
+        "owner": "coordinator-a",
+        "generation": 26
+      },
+      "ms": 4918
+    },
+    {
+      "run": 1,
+      "command": "stop",
+      "from": {
+        "owner": "coordinator-a",
+        "generation": 26
+      },
+      "to": {
+        "owner": "coordinator-b",
+        "generation": 28
+      },
+      "ms": 963
+    },
+    {
+      "run": 2,
+      "command": "stop",
+      "from": {
+        "owner": "coordinator-b",
+        "generation": 28
+      },
+      "to": {
+        "owner": "coordinator-a",
+        "generation": 30
+      },
+      "ms": 854
+    },
+    {
+      "run": 3,
+      "command": "stop",
+      "from": {
+        "owner": "coordinator-a",
+        "generation": 30
+      },
+      "to": {
+        "owner": "coordinator-b",
+        "generation": 32
+      },
+      "ms": 866
+    }
+  ],
+  "paused": [
+    {
+      "fencing": "on",
+      "a": {
+        "owner": "coordinator-b",
+        "generation": 32
+      },
+      "b": {
+        "owner": "coordinator-a",
+        "generation": 34
+      },
+      "paused_ms": 4740,
+      "operations": [
+        {
+          "seq": 44,
+          "kind": "assign",
+          "owner": "coordinator-a",
+          "generation": 34,
+          "booking_id": "b0",
+          "room_type_id": "rt-lab-81bf5da8",
+          "room_no": 1,
+          "accepted": true,
+          "reason": null,
+          "at": "2026-12-22T01:04:40.217Z"
+        },
+        {
+          "seq": 45,
+          "kind": "assign",
+          "owner": "coordinator-a",
+          "generation": 34,
+          "booking_id": "b1",
+          "room_type_id": "rt-lab-81bf5da8",
+          "room_no": 2,
+          "accepted": true,
+          "reason": null,
+          "at": "2026-12-22T01:04:40.220Z"
+        },
+        {
+          "seq": 46,
+          "kind": "assign",
+          "owner": "coordinator-b",
+          "generation": 32,
+          "booking_id": "b1",
+          "room_type_id": "rt-lab-81bf5da8",
+          "room_no": 1,
+          "accepted": false,
+          "reason": "stale generation",
+          "at": "2026-12-22T01:04:40.397Z"
+        }
+      ],
+      "rooms": {
+        "b0": 1,
+        "b1": 2
+      },
+      "check": {
+        "ok": true,
+        "double_booked": [],
+        "stale_accepted": []
+      },
+      "log_of_a": [
+        {
+          "time": "2026-12-22T01:04:20.253Z",
+          "message": "role.acquired",
+          "generation": 28
+        },
+        {
+          "time": "2026-12-22T01:04:24.713Z",
+          "message": "role.lost",
+          "generation": 28,
+          "reason": "released"
+        },
+        {
+          "time": "2026-12-22T01:04:29.486Z",
+          "message": "role.acquired",
+          "generation": 32
+        },
+        {
+          "time": "2026-12-22T01:04:35.545Z",
+          "message": "fault.hold"
+        },
+        {
+          "time": "2026-12-22T01:04:40.390Z",
+          "message": "fault.released"
+        },
+        {
+          "time": "2026-12-22T01:04:40.395Z",
+          "message": "role.lost",
+          "generation": 32,
+          "reason": "lease lost"
+        },
+        {
+          "time": "2026-12-22T01:04:40.398Z",
+          "message": "write.refused",
+          "generation": 32,
+          "status": 409
+        }
+      ]
+    },
+    {
+      "fencing": "off",
+      "a": {
+        "owner": "coordinator-a",
+        "generation": 34
+      },
+      "b": {
+        "owner": "coordinator-b",
+        "generation": 36
+      },
+      "paused_ms": 5330,
+      "operations": [
+        {
+          "seq": 48,
+          "kind": "assign",
+          "owner": "coordinator-b",
+          "generation": 36,
+          "booking_id": "b0",
+          "room_type_id": "rt-lab-69990a70",
+          "room_no": 1,
+          "accepted": true,
+          "reason": null,
+          "at": "2026-12-22T01:04:58.988Z"
+        },
+        {
+          "seq": 49,
+          "kind": "assign",
+          "owner": "coordinator-b",
+          "generation": 36,
+          "booking_id": "b1",
+          "room_type_id": "rt-lab-69990a70",
+          "room_no": 2,
+          "accepted": true,
+          "reason": null,
+          "at": "2026-12-22T01:04:58.990Z"
+        },
+        {
+          "seq": 50,
+          "kind": "assign",
+          "owner": "coordinator-a",
+          "generation": 34,
+          "booking_id": "b1",
+          "room_type_id": "rt-lab-69990a70",
+          "room_no": 1,
+          "accepted": true,
+          "reason": null,
+          "at": "2026-12-22T01:04:59.275Z"
+        }
+      ],
+      "rooms": {
+        "b0": 1,
+        "b1": 1
+      },
+      "check": {
+        "ok": false,
+        "double_booked": [
+          {
+            "room_no": 1,
+            "bookings": [
+              "b0",
+              "b1"
+            ]
+          }
+        ],
+        "stale_accepted": [
+          {
+            "owner": "coordinator-a",
+            "generation": 34,
+            "booking": "b1",
+            "room_no": 1
+          }
+        ]
+      },
+      "log_of_a": [
+        {
+          "time": "2026-12-22T01:04:29.360Z",
+          "message": "role.lost",
+          "generation": 30,
+          "reason": "released"
+        },
+        {
+          "time": "2026-12-22T01:04:39.667Z",
+          "message": "role.acquired",
+          "generation": 34
+        },
+        {
+          "time": "2026-12-22T01:04:40.218Z",
+          "message": "write.accepted",
+          "generation": 34,
+          "status": 200
+        },
+        {
+          "time": "2026-12-22T01:04:40.222Z",
+          "message": "write.accepted",
+          "generation": 34,
+          "status": 200
+        },
+        {
+          "time": "2026-12-22T01:04:53.793Z",
+          "message": "fault.hold"
+        },
+        {
+          "time": "2026-12-22T01:04:59.268Z",
+          "message": "fault.released"
+        },
+        {
+          "time": "2026-12-22T01:04:59.271Z",
+          "message": "role.lost",
+          "generation": 34,
+          "reason": "lease lost"
+        },
+        {
+          "time": "2026-12-22T01:04:59.276Z",
+          "message": "write.accepted",
+          "generation": 34,
+          "status": 200
+        }
+      ]
+    }
+  ],
+  "check_after_cleanup": {
+    "ok": true,
+    "double_booked": [],
+    "stale_accepted": []
+  }
+}

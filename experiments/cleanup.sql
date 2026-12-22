@@ -1,5 +1,7 @@
 -- Removes what the experiments created (room types rt-lab-*), so the catalogue keeps only the
 -- demo data.
+DELETE FROM operation_history WHERE room_type_id LIKE 'rt-lab-%';
+DELETE FROM room_assignment WHERE room_type_id LIKE 'rt-lab-%';
 DELETE FROM channel_effect WHERE request_id IN
   (SELECT request_id FROM channel_request WHERE room_type_id LIKE 'rt-lab-%');
 DELETE FROM channel_booking WHERE room_type_id LIKE 'rt-lab-%';

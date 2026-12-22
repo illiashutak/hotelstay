@@ -1,0 +1,7 @@
+command,run,ms,from_generation,to_generation
+kill,1,5002,20,22
+kill,2,5465,22,24
+kill,3,4918,24,26
+stop,1,963,26,28
+stop,2,854,28,30
+stop,3,866,30,32
