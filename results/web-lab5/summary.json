@@ -1,0 +1,73 @@
+{
+  "delivery": {
+    "notifications": 10,
+    "applied_once_by_both": true,
+    "delay_ms": {
+      "median": 304,
+      "max": 455
+    },
+    "stranger_received": 0
+  },
+  "duplicate": [
+    {
+      "client": "gateway-a",
+      "frames": 2,
+      "applied": 1
+    },
+    {
+      "client": "gateway-b",
+      "frames": 2,
+      "applied": 1
+    }
+  ],
+  "race": [
+    {
+      "position": 97,
+      "frames": 1,
+      "applied": 1,
+      "positions_only_grow": true
+    },
+    {
+      "position": 98,
+      "frames": 1,
+      "applied": 1,
+      "positions_only_grow": true
+    }
+  ],
+  "gateway_stop": {
+    "kind": "booking.confirmed",
+    "close_code": 1012,
+    "gateway_exit_code": 0,
+    "applied_on_b_live": true,
+    "applied_on_a_while_down": 0,
+    "applied_on_a_after_return": 1,
+    "a_read_it_from_history": true,
+    "frames_on_a_after_return": 0,
+    "s_from_gateway_start": 8.7
+  },
+  "publisher_stop": {
+    "in_feed_while_down": 1,
+    "frames_while_down": [
+      0,
+      0
+    ],
+    "applied_after_start": [
+      1,
+      1
+    ],
+    "delivered_live": true
+  },
+  "access": {
+    "ticket_first_use": 101,
+    "ticket_second_use": "refused",
+    "foreign_origin": "refused",
+    "codes_after_logout": [
+      1008,
+      1008
+    ],
+    "closed_after_ms": 879,
+    "did_not_reconnect": true,
+    "other_session_still_open": true
+  },
+  "stranger_frames_in_all": 0
+}
