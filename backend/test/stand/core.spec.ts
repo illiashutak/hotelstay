@@ -1,6 +1,7 @@
 /** Checks of the running Compose stand (core profile). Started by `make verify`. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Kafka, logLevel } from 'kafkajs';
 import { Client } from 'pg';
 import { WebSocket } from 'ws';
 
@@ -217,4 +218,38 @@ describe('analytics on the stand', () => {
       }
     }
   }, 150_000);
+
+  it('the streaming job finalizes the window of fresh events', async () => {
+    const hotel = `h-stand-${randomUUID().slice(0, 8)}`;
+    type Panel = { windows: { hotel_id: string; window_end: string; check_ins: number }[] };
+    // the watermark of the stream never goes back: start after what earlier runs have closed,
+    // and at first a day ago, so that events of the present are not late after this test
+    const closed = (await get<Panel>('/v1/panel')).windows.map((w) => Date.parse(w.window_end));
+    const dayAgo = Math.floor(Date.now() / 3_600_000 - 24) * 3_600_000;
+    const hour = Math.max(dayAgo, ...closed.map((end) => end + 2 * 3_600_000));
+    const event = (minutes: number) => ({
+      event_id: randomUUID(),
+      hotel_id: hotel,
+      kind: 'check_in',
+      event_time: new Date(hour + minutes * 60_000).toISOString(),
+    });
+    const producer = new Kafka({
+      brokers: [process.env['TEST_KAFKA'] ?? 'localhost:9094'],
+      logLevel: logLevel.NOTHING,
+    }).producer();
+    await producer.connect();
+    const events = [event(1), event(2), event(90)];
+    await producer.send({
+      topic: process.env['STAY_TOPIC'] ?? 'stay-events',
+      messages: events.map((each) => ({ key: hotel, value: JSON.stringify(each) })),
+    });
+    await producer.disconnect();
+
+    let own: Panel['windows'] = [];
+    for (let attempt = 0; attempt < 60 && own.length === 0; attempt += 1) {
+      await sleep(1000);
+      own = (await get<Panel>('/v1/panel')).windows.filter((each) => each.hotel_id === hotel);
+    }
+    expect(own.map((each) => each.check_ins)).toEqual([2]);
+  }, 90_000);
 });

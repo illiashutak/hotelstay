@@ -32,6 +32,9 @@ x-spark: &spark
     SPARK_CONF_DIR: /opt/spark-conf
     DATABASE_URL: postgresql://app:app@postgres:5432/app
     KAFKA_BOOTSTRAP: kafka:9092
+    STAY_TOPIC: ${STAY_TOPIC:-stay-events}
+    STREAM_NAME: ${STREAM_NAME:-main}
+    WATERMARK_MINUTES: ${WATERMARK_MINUTES:-15}
     SPARK_AQE: ${SPARK_AQE:-on}
     BROADCAST_THRESHOLD: ${BROADCAST_THRESHOLD:-10m}
     REPORT_ROWS: ${REPORT_ROWS:-20000}
@@ -119,8 +122,11 @@ services:
       EXECUTION: ${EXECUTION:-tasks}
       IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-8}
       KAFKA_BOOTSTRAP: kafka:9092
-      # analytics: the Spark job runner
+      # analytics: the Spark job runner and the stream whose windows GET /v1/panel returns
       RUNNER_URL: http://spark-runner:8000
+      STAY_TOPIC: ${STAY_TOPIC:-stay-events}
+      STREAM_NAME: ${STREAM_NAME:-main}
+      WATERMARK_MINUTES: ${WATERMARK_MINUTES:-15}
       # kafkajs 2.2.4 on Node 24 sets negative timers; the warning is not a JSON log line
       NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
     # flags of the controlled failures are created here and taken by the executors
@@ -282,6 +288,23 @@ services:
       - spark-worker-1
       - spark-worker-2
 
+  stream:
+    <<: *spark
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /data/spark-events &&
+        exec spark-submit --master spark://spark-master:7077 --conf spark.cores.max=2
+        --conf spark.executor.memory=1g /jobs/stream.py
+    depends_on:
+      spark-master:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
   postgres:
     image: postgres:17.11
     profiles: [core]
@@ -323,7 +346,8 @@ services:
       BOOTSTRAP: kafka:9092
       # tasks: one partition per task that may be unfinished at once;
       # events: one per consumer of the worker
-      TOPICS: channel-tasks:8 domain-events:4 notifications:1
+      # one partition of stay-events keeps the order of the experiments of DPC lab 5
+      TOPICS: channel-tasks:8 domain-events:4 notifications:1 stay-events:1
     volumes:
       - ./configs/kafka:/kafka:ro
     depends_on:

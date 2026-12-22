@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { referenceReport } from '../../src/analytics/report-reference';
+import { finalizedWindows, parseStayEvent, type StayEvent } from '../../src/analytics/windows';
 
 describe('report without Spark', () => {
   let folder: string;
@@ -40,5 +41,46 @@ describe('report without Spark', () => {
         ...{ avg_price_minor: 400 / 3, occupancy: 3 / 56 },
       },
     ]);
+  });
+});
+
+describe('windows of stay events', () => {
+  const event = (id: string, time: string, kind = 'check_in', hotel = 'h-a'): StayEvent => ({
+    event_id: id,
+    hotel_id: hotel,
+    kind,
+    event_time: `2027-03-01T${time}Z`,
+  });
+
+  it('counts each id once, only check-ins, a boundary in the next window', () => {
+    const windows = finalizedWindows(
+      [
+        event('1', '10:00:00'),
+        event('1', '10:00:00'),
+        event('2', '10:59:59'),
+        event('3', '10:30:00', 'check_out'),
+        event('4', '11:00:00'),
+        event('5', '10:15:00', 'check_in', 'h-b'),
+        event('6', '12:15:00'),
+      ],
+      15,
+    );
+    expect(windows.map((w) => [w.hotel_id, w.window_start.slice(11, 16), w.check_ins])).toEqual([
+      ['h-a', '10:00', 2],
+      ['h-b', '10:00', 1],
+      // [11:00, 12:00) is final: 12:15 - 15 min reaches its end
+      ['h-a', '11:00', 1],
+    ]);
+  });
+
+  it('keeps back the windows that may still change', () => {
+    expect(finalizedWindows([event('1', '10:00:00'), event('2', '11:14:59')], 15)).toEqual([]);
+    expect(finalizedWindows([], 15)).toEqual([]);
+  });
+
+  it('skips what has no id or no time', () => {
+    expect(parseStayEvent('not json')).toBeUndefined();
+    expect(parseStayEvent('{"event_id":"1"}')).toBeUndefined();
+    expect(parseStayEvent('{"event_time":"2027-03-01T10:00:00Z"}')).toBeUndefined();
   });
 });

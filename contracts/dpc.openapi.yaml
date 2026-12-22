@@ -17,7 +17,7 @@ tags:
   - name: forecast
     description: Прогноз номероночей (ЛР2)
   - name: analytics
-    description: Звіт Spark (ЛР4)
+    description: Звіт Spark (ЛР4) і потоковий розрахунок (ЛР5)
 paths:
   /health:
     get:
@@ -284,6 +284,50 @@ paths:
                     items: { $ref: '#/components/schemas/ReportRow' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/panel:
+    get:
+      tags: [analytics]
+      operationId: getPanel
+      summary: Фіналізовані годинні вікна заселень за готелями
+      responses:
+        '200':
+          description: Вікна, які більше не оновлюються
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [windows]
+                properties:
+                  windows:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/Window'
+                        - type: object
+                          required: [batch_id, written_at]
+                          properties:
+                            batch_id: { type: integer }
+                            written_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/panel/batch:
+    get:
+      tags: [analytics]
+      operationId: getPanelBatch
+      summary: Ті самі вікна, обчислені з усієї теми подій одразу
+      responses:
+        '200':
+          description: Вікна
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [windows]
+                properties:
+                  windows:
+                    type: array
+                    items: { $ref: '#/components/schemas/Window' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 components:
   securitySchemes:
     apiToken:
@@ -358,6 +402,14 @@ components:
         capacity_nights: { type: integer }
         avg_price_minor: { type: number, description: revenue_minor / room_nights }
         occupancy: { type: number, description: room_nights / capacity_nights }
+    Window:
+      type: object
+      required: [hotel_id, window_start, window_end, check_ins]
+      properties:
+        hotel_id: { type: string }
+        window_start: { type: string, format: date-time }
+        window_end: { type: string, format: date-time, description: Не входить у вікно }
+        check_ins: { type: integer }
     ComputeCreate:
       type: object
       required: [a, b, n, workers]
