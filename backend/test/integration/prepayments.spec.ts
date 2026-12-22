@@ -356,12 +356,19 @@ describe('prepayment as a long operation', () => {
 
     it('does not confirm after expires_at and asks for a refund', async () => {
       const { room, bookingId, operationId, event } = await requested(1);
-      let expired: Promise<unknown> = Promise.resolve();
-      const handle = handler(accepting, () => {
-        expired = runOut(bookingId);
+      // the hold runs out while the gateway answers, before the outcome is committed
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- applied to the instance below
+      const charge = Gateway.prototype.charge;
+      const slow = jest.spyOn(Gateway.prototype, 'charge').mockImplementationOnce(async function (
+        this: Gateway,
+        ...call
+      ) {
+        const result = await charge.apply(this, call);
+        await runOut(bookingId);
+        return result;
       });
-      await handle.handle(event, noHeartbeat);
-      await expired;
+      await handler().handle(event, noHeartbeat);
+      slow.mockRestore();
       expect(await operation(operationId)).toMatchObject({
         status: 'failed',
         result: { refund_required: true },
