@@ -33,6 +33,10 @@
 | Web | О3.2 | `bookings.service.ts`, `current-user.ts`, `catalog/closing.service.ts` | `make integration-test` | чужий і відсутній об'єкт — однаковий 404; зайві поля — 422; гість на функції персоналу — 403 |
 | Web | О3.3 | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, `node tools/evil-origin/serve.mjs` | дозволене лише походження клієнта; у браузері `fetch` зі стороннього сайту заблоковано, форма — 401, бронювань не додалося |
 | Web | О3.4 | `frontend/app/` | ручна перевірка в браузері на :8081 | вхід і вихід; чуже бронювання — 404, функція персоналу гостем — 403, персоналом — 200 |
+| Web | О6.1 | `011_service_packages.sql`, `bookings/`, `backfill-services.ts`, `tools/feature-flag.sh` | `make integration-test`, `node experiments/web-lab6/run.mjs` | прапорець до заповнення відхилено; повернення до v1 і назад без втрати пакетів |
+| Web | О6.2 | `docs/client-v1.json`, `compat.spec.ts`, таблиця в README | `make integration-test` | 14 збережених запитів, старий ключ ідемпотентності й стара подія прийняті |
+| Web | О6.3 | `platform/readiness.ts`, `health.controller.ts`, `notifications/gateway.ts` | `shutdown.spec.ts`, `notifications.spec.ts`, дослід ЛР6 | 503, потім відмова в з'єднанні; розпочатий запит 200; шлюз закриває по одному кодом 1012; код виходу 0 |
+| Web | О6.4 | `tools/rolling-update.sh` | `node experiments/web-lab6/run.mjs` | 6003 операції за 160 с, 0 технічних помилок; 209 з 209 сповіщень на кожному клієнті |
 | DPC | О2.1 | `backend/src/forecast/`, `backend/test/integration/forecast.spec.ts` | `make integration-test`, `node experiments/dpc-lab2/run.mjs` | 1, 2 і 4 потоки збігаються з еталоном: відносна похибка до 1·10⁻¹³ (n = 2·10⁷) |
 | DPC | О2.2 | `integrate.worker.js`, `results/dpc-lab2/accuracy.csv` | `node experiments/dpc-lab2/run.mjs` | порядок 2 (середні, трапеції) і 4 (Сімпсон); похибки в межах оцінок |
 | DPC | О2.3 | `integrate.ts`, `experiments/dpc-lab2/` | `node experiments/dpc-lab2/run.mjs` | S₄ = 2,64 (block) і 3,19 (cyclic) за медіаною 5 прогонів |

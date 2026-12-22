@@ -58,6 +58,9 @@ erDiagram
   booking ||--o{ operation : "передоплата"
   app_user ||--o{ notification : "отримує"
   session ||--o{ ws_ticket : "видає"
+  hotel ||--o{ service_package : "пропонує"
+  booking ||--o{ booking_package : "містить"
+  service_package ||--o{ booking_package : "куплений як"
   room_night {
     text room_type_id PK
     date night PK
@@ -77,6 +80,12 @@ erDiagram
     text status
     int version
     timestamptz expires_at
+    bigint services_minor
+  }
+  booking_package {
+    uuid booking_id PK
+    text package_id PK
+    bigint amount_minor
   }
   ws_ticket {
     text ticket_hash PK
@@ -320,6 +329,34 @@ sequenceDiagram
 Зміна призначення й подія `room.assigned` записуються однією транзакцією. Web застосовує подію
 раз за `assignment_id` (`processed_message`), тож повторна доставка не створює другого
 сповіщення.
+
+## Зміна схеми й поступове оновлення
+
+<!-- diagram: rollout -->
+```mermaid
+sequenceDiagram
+  autonumber
+  actor O as Оператор
+  participant N as nginx
+  participant A as app-a
+  participant B as app-b
+  participant D as PostgreSQL
+  O->>D: міграція 011, лише розширення
+  Note over N,D: попередня версія працює з новою схемою
+  O->>A: SIGTERM
+  Note over N,B: app-a: /ready 503, дренаж, закриття сокета
+  N->>B: нові запити
+  O->>A: запуск нового образу
+  O->>A: GET /ready, доки не 200
+  O->>B: те саме для app-b
+  Note over N,D: далі так само шлюзи, publisher і worker
+  O->>D: заповнення services_minor порціями
+  O->>D: прапорець service_packages = on
+```
+
+Порядок важливий: прапорець вмикається лише тоді, коли не лишилося компонентів попередньої
+версії та рядків без `services_minor`. Повернення застосунку — у зворотному порядку: прапорець
+вимкнути, образ замінити; схема й нові дані лишаються.
 
 ## Повтор бронювання після втраченої відповіді
 
