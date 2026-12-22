@@ -45,11 +45,13 @@ for lab in $labs; do
   [ -f "$content" ] || { echo "no $content" >&2; exit 1; }
   out="reports/out/$surname/$course/ЛР${number}_$surname.pdf"
   mkdir -p "$(dirname "$out")"
-  # the commit that last changed the text: the numbers in it describe that state of the project
-  commit=$(git log -1 --format=%h -- "$content")
-  [ -n "$commit" ] || commit=$(git rev-parse --short HEAD)
+  # the report is built from HEAD (its diagrams and commands belong to it); the numbers in the
+  # text describe the project as of the commit that last changed the text
+  commit=$(git rev-parse --short HEAD)
+  measured=$(git log -1 --format=%h -- "$content")
+  [ -n "$measured" ] || measured=$commit
   run "$TYPST_IMAGE" "$content" --from markdown+raw_attribute --to typst \
-    --metadata-file reports/meta.yaml --variable commit="$commit" --variable report-id="$lab" \
+    --metadata-file reports/meta.yaml --variable commit="$commit" --variable measured="$measured" --variable report-id="$lab" \
     --template reports/template.typ --output "$BUILD/$lab.typ"
   run --entrypoint typst "$TYPST_IMAGE" compile --root . --ignore-system-fonts \
     --font-path reports/fonts "$BUILD/$lab.typ" "$out"
