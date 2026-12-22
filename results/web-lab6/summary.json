@@ -1,0 +1,193 @@
+{
+  "previous_version": "docs: describe the room allocator and add the report of DPC lab 6",
+  "rate_per_s": 40,
+  "duration_s": 160,
+  "error_rule": "technical error: no answer or a status other than 2xx and 409 after the retries of the client; 409 is counted as a refusal of the domain",
+  "total": {
+    "operations": 6003,
+    "technical_errors": 0,
+    "technical_share_percent": 0,
+    "domain_rejections": 746,
+    "p50_ms": 2,
+    "p99_ms": 12,
+    "max_ms": 25
+  },
+  "attempts_on_the_wire": {
+    "total": 6032,
+    "no_answer": 0,
+    "status_5xx": 0
+  },
+  "phases": [
+    {
+      "phase": "version 1",
+      "from_s": 0,
+      "operations": 377,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 47,
+      "p50_ms": 3,
+      "p99_ms": 11,
+      "max_ms": 17
+    },
+    {
+      "phase": "update: app-a, app-b",
+      "from_s": 10,
+      "operations": 369,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 45,
+      "p50_ms": 3,
+      "p99_ms": 20,
+      "max_ms": 22
+    },
+    {
+      "phase": "update: gateways, publisher, worker",
+      "from_s": 20,
+      "operations": 1193,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 149,
+      "p50_ms": 3,
+      "p99_ms": 11,
+      "max_ms": 22
+    },
+    {
+      "phase": "new version, flag off",
+      "from_s": 51,
+      "operations": 194,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 24,
+      "p50_ms": 2,
+      "p99_ms": 8,
+      "max_ms": 9
+    },
+    {
+      "phase": "backfill, flag on",
+      "from_s": 56,
+      "operations": 193,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 24,
+      "p50_ms": 2,
+      "p99_ms": 8,
+      "max_ms": 9
+    },
+    {
+      "phase": "rollback to version 1",
+      "from_s": 62,
+      "operations": 1839,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 229,
+      "p50_ms": 2,
+      "p99_ms": 12,
+      "max_ms": 25
+    },
+    {
+      "phase": "update again, backfill, flag on",
+      "from_s": 111,
+      "operations": 1838,
+      "technical_errors": 0,
+      "technical_share_percent": 0,
+      "domain_rejections": 228,
+      "p50_ms": 2,
+      "p99_ms": 11,
+      "max_ms": 25
+    }
+  ],
+  "errors": [],
+  "prepayments": {
+    "started": 29,
+    "final": {
+      "succeeded": 23,
+      "failed": 6
+    }
+  },
+  "closings": {
+    "closings": 157,
+    "closings_failed": 0
+  },
+  "delivery": [
+    {
+      "gateway": "a",
+      "stored": 209,
+      "applied_live": 177,
+      "missing": 0,
+      "missing_list": [],
+      "applied_twice": 0,
+      "close_codes": {
+        "1006": 9,
+        "1012": 3
+      }
+    },
+    {
+      "gateway": "b",
+      "stored": 209,
+      "applied_live": 176,
+      "missing": 0,
+      "missing_list": [],
+      "applied_twice": 0,
+      "close_codes": {
+        "1006": 9,
+        "1012": 3
+      }
+    }
+  ],
+  "data": {
+    "after_update": {
+      "services_null": 119,
+      "services_zero": 200,
+      "services_bought": 0,
+      "package_rows": 0
+    },
+    "flag_refused_before_backfill": "not switched: some bookings have no services_minor yet, run the backfill first",
+    "backfill": "filled: 119",
+    "after_purchase": {
+      "services_null": 0,
+      "services_zero": 344,
+      "services_bought": 1,
+      "package_rows": 2
+    },
+    "rolled_back": {
+      "services_null": 201,
+      "services_zero": 382,
+      "services_bought": 1,
+      "package_rows": 2,
+      "old_client_sees_total": 310000,
+      "old_client_sees_packages": null,
+      "new_booking_services_minor": "NULL"
+    },
+    "backfill_after_second_update": "filled: 230",
+    "packages_after_second_update": [
+      "sp-kyiv-breakfast",
+      "sp-kyiv-transfer"
+    ]
+  },
+  "stop": {
+    "ready": [
+      {
+        "status": 200,
+        "ms": 60
+      },
+      {
+        "status": 503,
+        "ms": 1597
+      },
+      {
+        "status": 0,
+        "ms": 3547
+      }
+    ],
+    "login": {
+      "status": 200,
+      "ms": 5374
+    },
+    "stop_ms": 4190,
+    "exit_code": 0,
+    "log": [
+      "shutdown.draining",
+      "shutdown.closing"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+migrating and building: app-a app-b
+applied  011_service_packages.sql
+replacing app-a
+  app-a is ready
+replacing app-b
+  app-b is ready
+done: app-a app-b replaced
+migrating and building: gateway-a gateway-b publisher worker
+replacing gateway-a
+  gateway-a is ready
+replacing gateway-b
+  gateway-b is ready
+replacing publisher
+  publisher is ready
+replacing worker
+  worker is ready
+done: gateway-a gateway-b publisher worker replaced
