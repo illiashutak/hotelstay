@@ -11,18 +11,25 @@
 Платформа бронювань готелів: гості бронюють номери на сайті (Web), партнерські канали надсилають
 бронювання в чергу (DPC), обидва шляхи змінюють один залишок номероночей за одним правилом.
 
-Головний інваріант: **на кожну ніч кількість бронювань номерів певного типу не перевищує
-кількості номерів цього типу**, а кілька ночей бронюються всі або жодної.
+- **Ролі.** Гість (`user`) шукає готелі, бронює, сплачує першу ніч і отримує сповіщення; персонал
+  (`staff`) закриває тип номера на дати.
+- **Головна операція** — бронювання кількох ночей з пакетами послуг: `POST /v1/bookings` з
+  `Idempotency-Key`; далі передоплата як довга операція.
+- **Спільний ресурс та інваріант.** Залишок номерів типу на кожну ніч (`room_night`): **кількість
+  бронювань номерів певного типу на ніч не перевищує кількості номерів цього типу**, а кілька
+  ночей бронюються всі або жодної.
+- **Розрахунок ЛР2 (DPC).** Прогноз зайнятих номероночей за період — чисельний інтеграл функції
+  попиту з картки, паралельно в кількох потоках.
+- **Звіт і потік (DPC).** Пакетний звіт Spark: заброньовані номероночі та виручка за готелями й
+  місяцями; потокова задача рахує заїзди й виїзди за готелями у вікнах часу події.
+- **Ресурс із роллю (DPC).** Призначення номерів кімнат веде один координатор, обраний через
+  etcd; база відхиляє записи старого покоління.
 
-Зараз реалізовано: вхід, пошук готелів і залишку за ночами, бронювання, передоплата першої ночі,
-список, зміна імені гостя й скасування своїх бронювань, закриття типу номера персоналом,
-браузерний клієнт, бронювання партнерських каналів через обмежену чергу з метриками, а
-також фундамент (балансування, `/health`, журнал, помилки, міграції). Стан виконання пунктів —
-у [docs/traceability.md](docs/traceability.md).
+Стан виконання пунктів — у [docs/traceability.md](docs/traceability.md).
 
-## 3. Модель області
+### Модель області
 
-### Сутності
+#### Сутності
 
 | Сутність | Що це |
 |---|---|
@@ -34,7 +41,7 @@
 | `service_package` | пакет послуг готелю: назва, ціна, за ніч чи за проживання |
 | `booking_package` | куплений пакет бронювання та його ціна на момент купівлі |
 
-### Стани бронювання
+#### Стани бронювання
 
 <!-- diagram: booking-states -->
 ```mermaid
@@ -55,13 +62,13 @@ stateDiagram-v2
 Прострочення настає за часом бази: читання одразу показує `expired`, а рядок і ночі
 оновлюються перед наступним переглядом залишку чи бронюванням цього типу номера.
 
-### Інваріанти
+#### Інваріанти
 
 1. На кожну ніч кількість бронювань номерів певного типу не перевищує кількості номерів цього
    типу.
 2. Кілька ночей бронюються атомарно: усі або жодної.
 
-### Числові параметри — навчальні припущення
+#### Числові параметри — навчальні припущення
 
 | Параметр | Значення | Де задано |
 |---|---|---|
@@ -80,7 +87,58 @@ stateDiagram-v2
 Схема, компоненти й транзакція бронювання — [docs/architecture.md](docs/architecture.md).
 Рішення — [ADR 0001: один залишок номероночей для двох каналів](docs/adr/0001-room-night-two-channels.md).
 
-## Вхід і доступ (Web)
+## 3. Архітектура
+
+<!-- diagram: architecture -->
+```mermaid
+flowchart TD
+  browser[Браузер · клієнт Next.js :8081] -->|:8080, CORS| nginx[nginx · least_conn]
+  nginx --> a[app-a · ROLE=api]
+  nginx --> b[app-b · ROLE=api]
+  dpc[Клієнт DPC] -->|:8000| compute[compute · ROLE=compute]
+  compute -->|задачі| kafka[(Kafka)]
+  kafka --> executors[executor ×2 · ROLE=executor]
+  executors -->|PUT ефект| compute
+  compute --> pg
+  a --> pg[(PostgreSQL)]
+  b --> pg
+  publisher[publisher] -->|читає outbox| pg
+  publisher -->|domain-events| kafka
+  kafka --> worker[worker]
+  worker -->|POST /charge| sim[external-sim · платіжний шлюз]
+  worker --> pg
+  publisher -->|notifications| kafka
+  kafka --> gw[gateway-a, gateway-b · ROLE=gateway]
+  browser -->|/v1/ws| nginx
+  nginx --> gw
+  gw -->|квитки й сесії| pg
+  compute -->|POST /jobs| runner[spark-runner]
+  runner --> spark[(Spark · master і 2 workers)]
+  stream[stream] --> spark
+  kafka -->|stay-events| stream
+  stream -->|вікна| pg
+  ca[coordinator-a, coordinator-b] -->|оренда ролі| etcd[(etcd)]
+  ca -->|покоління й призначення| compute
+  compute -->|власник ролі| etcd
+  migrate[migrate] -->|SQL-міграції| pg
+```
+
+Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`. Клієнт працює
+поза Compose й звертається лише до Web-частини через nginx. До DPC API клієнт не звертається
+(обов’язкові пункти цього не вимагають): його викликають сценарії дослідів і тести з токеном із
+`.env`. Замість Ray задачі партнерського каналу несе Kafka (тема `channel-tasks`).
+
+**Шлях головної операції:** клієнт → nginx → `app-a` або `app-b` → одна транзакція PostgreSQL
+(ідемпотентність, резерв ночей, бронювання, подія в `outbox`). Передоплата: `202` і операція →
+`publisher` → `domain-events` → `worker` → платіжний шлюз → одна транзакція з результатом.
+
+**Шлях сповіщення:** транзакція, що змінює стан, пише сповіщення й подію в `outbox` →
+`publisher` → `notifications` → обидва шлюзи → WebSocket клієнта; пропущене клієнт дочитує зі
+стрічки.
+
+Докладніше про дані, транзакції та послідовності — [docs/architecture.md](docs/architecture.md).
+
+### Вхід і доступ (Web)
 
 | Логін | Пароль | Роль |
 |---|---|---|
@@ -103,7 +161,7 @@ stateDiagram-v2
 curl -s -X POST http://localhost:8080/v1/auth/login -H 'Content-Type: application/json' -d '{"login":"guest1","password":"guest1-pass"}'
 ```
 
-### Запити з браузера
+#### Запити з браузера
 
 CORS дозволяє лише походження `CLIENT_ORIGIN` (типово `http://localhost:8081`), без `*` і без
 облікових даних; `OPTIONS` обробляється для всіх маршрутів. Cookie немає: клієнт тримає токен у
@@ -121,7 +179,7 @@ node tools/evil-origin/serve.mjs
 На http://localhost:8082 `fetch` зупиняється на preflight (сторінка не читає відповідь, запит не
 надсилається), а HTML-форма отримує 401.
 
-## Надійність бронювання (Web)
+### Надійність бронювання (Web)
 
 **Інваріант за одночасних запитів.** `inventory` блокує рядки ночей `SELECT … FOR UPDATE` у
 порядку дат і зменшує залишок умовним `UPDATE … WHERE available > 0`; змінених рядків має бути
@@ -166,7 +224,7 @@ docker compose exec app-a rm -f /faults/after_commit_before_response
 Досліди — `node experiments/web-lab2/run.mjs` ([умови](experiments/web-lab2/README.md),
 [результати](results/web-lab2/summary.json)).
 
-## Передоплата (Web)
+### Передоплата (Web)
 
 `POST /v1/bookings/{id}/prepayments` не звертається до платіжного шлюзу. В одній транзакції він
 створює операцію та вихідну подію й відповідає `202` з `Location: /v1/operations/{op}` і
@@ -215,7 +273,7 @@ docker compose exec worker touch /faults/after_external_before_commit
 виконується — операція лише позначає, що воно потрібне. Проблемні повідомлення не мають
 карантину: недоступний шлюз затримує наступні події тієї самої партиції.
 
-## Черга партнерських каналів (DPC)
+### Черга партнерських каналів (DPC)
 
 Маршрути `compute` описано в [contracts/dpc.openapi.yaml](contracts/dpc.openapi.yaml);
 усі `/v1` потребують `Authorization: Bearer $API_TOKEN`.
@@ -245,7 +303,7 @@ curl -s http://localhost:8000/v1/channel-bookings/demo-1 -H 'Authorization: Bear
 - Прострочені бронювання сайту звільняє Web перед наступним переглядом залишку чи бронюванням;
   `compute` їх не змінює.
 
-### Задачі виконавців (`EXECUTION=tasks`)
+#### Задачі виконавців (`EXECUTION=tasks`)
 
 Замість Ray задачі роздає Kafka (методичка, п. 1.4, дозволяє іншу технологію з тими самими
 механізмами):
@@ -284,7 +342,7 @@ docker compose exec compute touch /faults/after_effect_before_ack
 20 с): прийнято 198 запитів, 22 409 відмов 429, p95 `/health` 5,1 мс; без синхронізації 8
 бронювань на 5 номерів, із блокуванням — 5.
 
-## Прогноз номероночей (DPC)
+### Прогноз номероночей (DPC)
 
 `POST /v1/compute` рахує номероночі за проміжок днів — інтеграл
 `n(d) = N (0,6 + 0,3 cos 2π(d−196)/365)`, де `N` — кількість номерів (типово 506, готель
@@ -324,7 +382,7 @@ flowchart TB
 [результати](results/dpc-lab2/summary.json)). На Apple M4 (n = 2·10⁸, 4 потоки): прискорення 2,64
 із суцільними відрізками та 3,19 із частинами по черзі.
 
-## Живі сповіщення (Web)
+### Живі сповіщення (Web)
 
 Підключення: `POST /v1/ws-tickets` видає квиток на 30 с, потім `GET /v1/ws?ticket=` (напряму
 `ws://localhost:8091`, `ws://localhost:8092` або через nginx `ws://localhost:8080`). Шлюз приймає
@@ -343,13 +401,13 @@ flowchart TB
 закриває з'єднання не миттєво, а під час наступної перевірки (до 1 с); стрічка не скорочується,
 тому застарілого курсора не буває.
 
-## Пакети послуг і поступове оновлення (Web)
+### Пакети послуг і поступове оновлення (Web)
 
 Зміна з картки: гість може додати до бронювання пакети послуг готелю (сніданок за кожну ніч,
 трансфер за проживання) з окремою ціною. Бронювання, створені раніше, і запити клієнта версії 1
 означають «без додаткових послуг».
 
-### Порядок зміни
+#### Порядок зміни
 
 1. **Розширення схеми** (`migrations/011_service_packages.sql`): таблиці `service_package`,
    `booking_package`, `feature_flag` і стовпець `booking.services_minor` без `NOT NULL` і без
@@ -372,7 +430,7 @@ flowchart TB
 
 Нічого старого зміна не видаляє й не перейменовує, `NOT NULL` не додається.
 
-### Межа повернення
+#### Межа повернення
 
 Незворотного кроку немає: **застосунок** можна повернути до версії 1 після будь-якого з кроків,
 а схему назад не повертають (версії 1 вона не заважає).
@@ -389,7 +447,7 @@ flowchart TB
 Бронювання, створені версією 1 після повернення, мають `services_minor = NULL`; після повторного
 оновлення перед увімкненням прапорця заповнення треба запустити ще раз.
 
-### Сумісність версій
+#### Сумісність версій
 
 | Що | Клієнт або повідомлення версії 1 → сервер версії 2 | Клієнт версії 2 → сервер версії 1 |
 |---|---|---|
@@ -404,7 +462,7 @@ flowchart TB
 ([docs/client-v1.json](docs/client-v1.json)) новому серверу з увімкненим прапорцем, повторює
 ключ, збережений до оновлення, і передає новому обробнику подію старої схеми.
 
-### Готовність і коректне завершення
+#### Готовність і коректне завершення
 
 `GET /health` каже, що процес живий; `GET /ready` — що він приймає запити (база відповідає і
 завершення не почалося). Після `SIGTERM`:
@@ -426,7 +484,7 @@ nginx повторює на іншому примірнику лише запи�
 [результати](results/web-lab6/summary.json)). У збереженому запуску за 160 с виконано 6003
 операції клієнта версії 1 — 0 технічних помилок, 746 відхилень 409; усі сповіщення доставлено.
 
-## Пакетний звіт у Spark (DPC)
+### Пакетний звіт у Spark (DPC)
 
 Звіт картки — середня ціна ночі й завантаженість за готелями та місяцями. `POST
 /v1/reports/main/refresh` запускає задачу `analytics/jobs/report.py` через `spark-runner`
@@ -455,7 +513,7 @@ docker compose exec spark-runner python /jobs/generate_history.py --rows 2000000
 виконавця — `node experiments/dpc-lab4/run.mjs` ([умови й прогноз](experiments/dpc-lab4/README.md),
 [результати](results/dpc-lab4/summary.json)).
 
-## Потоковий розрахунок (DPC)
+### Потоковий розрахунок (DPC)
 
 Тема `stay-events` (одна партиція), JSON: `event_id` (стабільний ідентифікатор події),
 `booking_id`, `hotel_id`, `kind` (`check_in` або `check_out`), `event_time` (ISO 8601, UTC).
@@ -483,7 +541,7 @@ docker compose exec stream touch /faults/stream_after_write
 `node experiments/dpc-lab5/run.mjs` ([умови й прогноз](experiments/dpc-lab5/README.md),
 [результати](results/dpc-lab5/summary.json)).
 
-## Розподільник номерів (DPC)
+### Розподільник номерів (DPC)
 
 Підтверджені бронювання сайту й каналів отримують номер кімнати. Призначає його один із двох
 процесів `coordinator-a`, `coordinator-b` — власник ролі.
@@ -515,7 +573,7 @@ curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
 ([умови й прогноз](experiments/dpc-lab6/README.md), [результати](results/dpc-lab6/summary.json)).
 `FENCING=off` прибирає перевірку покоління лише для досліду.
 
-## Спільна тема двох курсів
+### Спільна тема двох курсів
 
 Наскрізний сценарій «канал → номер призначено → гість бачить у клієнті»: `POST
 /v1/channel-bookings` з `guest_id` (DPC приймає й підтверджує, ночі — з тієї самої `room_night`,
@@ -623,64 +681,220 @@ docker compose down
 
 ## 6. Лабораторні роботи
 
-| Пункт | Де реалізовано | Перевірка та свідчення |
-|---|---|---|
-| Web О1.1. Модель області | розділ «Модель області» вище | — |
-| Web О1.2. Схема бази | `migrations/` | `make verify`: міграції на порожній базі |
-| Web О1.3. Контракт API | `contracts/web.openapi.yaml` | `make contracts`; відповіді звіряє `backend/test/integration/` |
-| Web О1.4. Головна операція | `backend/src/bookings/`, `backend/src/inventory/` | `make integration-test` |
-| Web О1.5. Список із курсором | `backend/src/bookings/` | `make integration-test` |
-| Web О1.6. Система, живучість і журнал | `compose.yaml`, `backend/src/platform/` | `make verify` |
-| Web О1.7. Клієнт | `frontend/` | `cd frontend && npm test`; вручну на http://localhost:8081 |
-| Web О2.1. Інваріант за одночасних запитів | `backend/src/inventory/` | дослід Web ЛР2, `results/web-lab2/` |
-| Web О2.2. Ідемпотентність | `backend/src/bookings/idempotency.ts` | `make integration-test` |
-| Web О2.3. Втрачена відповідь | `backend/src/platform/faults.ts` | дослід Web ЛР2 |
-| Web О2.4. Повтори в клієнті | `frontend/lib/retry.ts` | `make client`, дослід Web ЛР2 |
-| Web О3.1. Вхід | `backend/src/accounts/` | `make integration-test` |
-| Web О3.2. Доступ і функція персоналу | `bookings.service.ts`, `catalog/closing.service.ts` | `make integration-test` |
-| Web О3.3. Захист браузерних запитів | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, сторонній сайт |
-| Web О3.4. Вхід і доступ у клієнті | `frontend/app/` | клієнт на :8081 |
-| Web О4.1. Асинхронна операція | `backend/src/payments/operations.*` | `make integration-test` |
-| Web О4.2. Вихідні події | `platform/outbox.ts`, `payments/publish-batch.ts` | `make integration-test` |
-| Web О4.3. Обробник події | `payments/prepayment-handler.ts`, `backend/src/simulator/` | `make integration-test` |
-| Web О4.4. Відновлення після відмов | ті самі, `platform/faults.ts` | дослід ЛР4, `results/web-lab4/` |
-| Web О4.5. Клієнт операції | `frontend/lib/operation.ts`, `app/prepayment.tsx` | `cd frontend && npm test`; клієнт на :8081 |
-| Web О5.1. Авторизоване підключення | `backend/src/notifications/gateway.ts`, `migrations/008_ws_tickets.sql` | `make integration-test` |
-| Web О5.2. Доставка через два шлюзи | `notifications/notify.ts`, `gateway.ts`, `payments/outbox-publisher.ts` | `make integration-test`, дослід ЛР5 |
-| Web О5.3. Стрічка й відновлення | `notifications/notifications.*`, `frontend/lib/feed.ts` | дослід ЛР5, `results/web-lab5/` |
-| Web О5.4. Клієнт сповіщень | `frontend/app/notifications.tsx` | `cd frontend && npm test`; клієнт на :8081 |
-| Web О6.1. Зміна та повернення | `migrations/011_service_packages.sql`, `bookings/`, `platform/feature-flag.ts`, `tools/feature-flag.sh` | `packages.spec.ts`, дослід Web ЛР6 |
-| Web О6.2. Сумісність | `docs/client-v1.json`, таблиця вище | `make integration-test` (`compat.spec.ts`) |
-| Web О6.3. Завершення | `platform/readiness.ts`, `notifications/gateway.ts` | `shutdown.spec.ts`, дослід Web ЛР6 |
-| Web О6.4. Поступове оновлення | `tools/rolling-update.sh` | дослід Web ЛР6, `results/web-lab6/` |
-| DPC О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
-| DPC О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
-| DPC О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |
-| DPC О1.4. Захист ресурсу | `channel-store.ts`, `reserve-unsafe.ts` | дослід ЛР1 |
-| DPC О1.5. Час і метрики | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід ЛР1, `GET /metrics` |
-| DPC О2.1. Паралельний інтеграл | `backend/src/forecast/` | `make integration-test`, дослід ЛР2 |
-| DPC О2.2. Точність | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/accuracy.csv` |
-| DPC О2.3. Прискорення | `backend/src/forecast/` | дослід ЛР2, `results/dpc-lab2/speedup.csv` |
-| DPC О2.4. Спільна сума | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/shared-sum.csv` |
-| DPC О3.1. Задачі й повтор | `backend/src/executor/`, `channels/channel-queue.ts` | дослід ЛР3, `make integration-test` |
-| DPC О3.2. Ліміт незавершених | `channels/channel-queue.ts` | дослід ЛР3, `results/dpc-lab3/slowdown-*.csv` |
-| DPC О3.3. Атомарний ефект | `channels/effect-receiver.ts`, `migrations/006_channel_effects.sql` | `make integration-test` |
-| DPC О3.4. Відмова після ефекту | `executor/task-executor.ts` | дослід ЛР3, `results/dpc-lab3/fault.csv` |
-| DPC О4.1. Дані | `analytics/jobs/generate_history.py` | 2 000 000 рядків, seed, частка ключа |
-| DPC О4.2. Звіт через API | `analytics/jobs/report.py`, `backend/src/analytics/` | `make integration-test`, тест стенда |
-| DPC О4.3. Еталон | `backend/src/analytics/report-reference.ts` | тест стенда, дослід ЛР4 |
-| DPC О4.4. План і перекіс | `report.py` (`--salt`) | дослід ЛР4, `results/dpc-lab4/` |
-| DPC О4.5. Втрата виконавця | ті самі | дослід ЛР4 |
-| DPC О5.1. Події й дублікати | `analytics/jobs/stream.py` | дослід ЛР5 |
-| DPC О5.2. Вікна за часом події | `stream.py`, `GET /v1/panel` | тест стенда, дослід ЛР5 |
-| DPC О5.3. Вплив запізнення | ті самі | дослід ЛР5, `results/dpc-lab5/` |
-| DPC О5.4. Відновлення | `stream.py`, `migrations/009_panel_windows.sql` | дослід ЛР5 |
-| DPC О5.5. Порівняння з пакетним | `backend/src/analytics/windows.ts` | `make integration-test`, дослід ЛР5 |
-| DPC О6.1. Оренда ролі | `backend/src/allocation/coordinator.service.ts` | дослід ЛР6, `results/dpc-lab6/` |
-| DPC О6.2. Перевірка покоління | `allocation/allocation.service.ts`, `migrations/010_room_assignments.sql` | `make integration-test` |
-| DPC О6.3. Старий власник | ті самі | дослід ЛР6 |
+Перевірка всіх виконаних пунктів однією командою — `make verify`; досліди запускаються окремо на піднятому стенді.
 
-## 7. Відмінності від каркасів
+### Web ЛР1. Контракт, модель і перша операція
+
+Перевірка: `make verify`.
+
+Міграції застосовуються на порожній базі, відповіді відповідають контракту.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О1.1. Модель області | розділ «Модель області» вище | — |
+| О1.2. Схема бази | `migrations/` | `make verify`: міграції на порожній базі |
+| О1.3. Контракт API | `contracts/web.openapi.yaml` | `make contracts`; відповіді звіряє `backend/test/integration/` |
+| О1.4. Головна операція | `backend/src/bookings/`, `backend/src/inventory/` | `make integration-test` |
+| О1.5. Список із курсором | `backend/src/bookings/` | `make integration-test` |
+| О1.6. Система, живучість і журнал | `compose.yaml`, `backend/src/platform/` | `make verify` |
+| О1.7. Клієнт | `frontend/` | `cd frontend && npm test`; вручну на http://localhost:8081 |
+
+### Web ЛР2. Надійність операції
+
+Дослід: `node experiments/web-lab2/run.mjs`.
+
+20 раундів по 30 одночасних бронювань останнього номера: 49 відповідей 201, 551 — 409, перепродажів і часткових бронювань немає. Після втраченої відповіді повтор повертає той самий результат.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О2.1. Інваріант за одночасних запитів | `backend/src/inventory/` | дослід Web ЛР2, `results/web-lab2/` |
+| О2.2. Ідемпотентність | `backend/src/bookings/idempotency.ts` | `make integration-test` |
+| О2.3. Втрачена відповідь | `backend/src/platform/faults.ts` | дослід Web ЛР2 |
+| О2.4. Повтори в клієнті | `frontend/lib/retry.ts` | `make client`, дослід Web ЛР2 |
+
+### Web ЛР3. Вхід і доступ
+
+Перевірка: `make integration-test`; сторонній сайт — `node tools/evil-origin/serve.mjs`.
+
+Чужі об’єкти недоступні, чуже походження не отримує дозволу CORS.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О3.1. Вхід | `backend/src/accounts/` | `make integration-test` |
+| О3.2. Доступ і функція персоналу | `bookings.service.ts`, `catalog/closing.service.ts` | `make integration-test` |
+| О3.3. Захист браузерних запитів | `platform/configure-app.ts`, `tools/evil-origin/` | `make integration-test`, сторонній сайт |
+| О3.4. Вхід і доступ у клієнті | `frontend/app/` | клієнт на :8081 |
+
+### Web ЛР4. Довгі операції, події та зовнішня система
+
+Дослід: `node experiments/web-lab4/run.mjs`.
+
+20 передоплат: 15 успішних, 5 відхилених, неузгоджених немає; у дослідах відмов — не більше одного ефекту шлюзу; після 15 с недоступності шлюзу операція успішна.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О4.1. Асинхронна операція | `backend/src/payments/operations.*` | `make integration-test` |
+| О4.2. Вихідні події | `platform/outbox.ts`, `payments/publish-batch.ts` | `make integration-test` |
+| О4.3. Обробник події | `payments/prepayment-handler.ts`, `backend/src/simulator/` | `make integration-test` |
+| О4.4. Відновлення після відмов | ті самі, `platform/faults.ts` | дослід ЛР4, `results/web-lab4/` |
+| О4.5. Клієнт операції | `frontend/lib/operation.ts`, `app/prepayment.tsx` | `cd frontend && npm test`; клієнт на :8081 |
+
+### Web ЛР5. Сповіщення через WebSocket
+
+Дослід: `node experiments/web-lab5/run.mjs`.
+
+Кожна позиція застосована один раз обома клієнтами; медіана доставки 304 мс; пропущене під час зупинки шлюзу дочитано.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О5.1. Авторизоване підключення | `backend/src/notifications/gateway.ts`, `migrations/008_ws_tickets.sql` | `make integration-test` |
+| О5.2. Доставка через два шлюзи | `notifications/notify.ts`, `gateway.ts`, `payments/outbox-publisher.ts` | `make integration-test`, дослід ЛР5 |
+| О5.3. Стрічка й відновлення | `notifications/notifications.*`, `frontend/lib/feed.ts` | дослід ЛР5, `results/web-lab5/` |
+| О5.4. Клієнт сповіщень | `frontend/app/notifications.tsx` | `cd frontend && npm test`; клієнт на :8081 |
+
+### Web ЛР6. Зміна системи та поступове оновлення
+
+Дослід: `node experiments/web-lab6/run.mjs`.
+
+6003 операції клієнта попередньої версії за 160 с: 0 технічних помилок; усі сповіщення доставлено.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О6.1. Зміна та повернення | `migrations/011_service_packages.sql`, `bookings/`, `platform/feature-flag.ts`, `tools/feature-flag.sh` | `packages.spec.ts`, дослід Web ЛР6 |
+| О6.2. Сумісність | `docs/client-v1.json`, таблиця вище | `make integration-test` (`compat.spec.ts`) |
+| О6.3. Завершення | `platform/readiness.ts`, `notifications/gateway.ts` | `shutdown.spec.ts`, дослід Web ЛР6 |
+| О6.4. Поступове оновлення | `tools/rolling-update.sh` | дослід Web ЛР6, `results/web-lab6/` |
+
+### DPC ЛР1. Сервіс із чергою та модель виконання
+
+Дослід: `node experiments/dpc-lab1/run.mjs`.
+
+Перевантаження: 198 прийнято, решта 429, черга не більша за 50, p95 `/health` 5,1 мс. Без захисту — 8 підтверджень на 5 номерів, із блокуванням — 5.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О1.1. Приймання запитів | `backend/src/channels/` | `make integration-test` |
+| О1.2. Обмежена черга | `backend/src/channels/bounded-queue.ts` | дослід ЛР1, `results/dpc-lab1/` |
+| О1.3. Пул обробників | `backend/src/channels/channel-queue.ts` | `make integration-test` |
+| О1.4. Захист ресурсу | `channel-store.ts`, `reserve-unsafe.ts` | дослід ЛР1 |
+| О1.5. Час і метрики | `channel-view.ts`, `backend/src/platform/metrics.ts` | дослід ЛР1, `GET /metrics` |
+
+### DPC ЛР2. Паралельний розрахунок
+
+Дослід: `node experiments/dpc-lab2/run.mjs`.
+
+Прискорення на 4 потоках 2,64 (суцільні відрізки) і 3,19 (чергування частин); без захисту спільна сума хибна на 58–62 %.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О2.1. Паралельний інтеграл | `backend/src/forecast/` | `make integration-test`, дослід ЛР2 |
+| О2.2. Точність | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/accuracy.csv` |
+| О2.3. Прискорення | `backend/src/forecast/` | дослід ЛР2, `results/dpc-lab2/speedup.csv` |
+| О2.4. Спільна сума | `integrate.worker.js` | дослід ЛР2, `results/dpc-lab2/shared-sum.csv` |
+
+### DPC ЛР3. Розподілені задачі
+
+Дослід: `node experiments/dpc-lab3/run.mjs`.
+
+З лімітом 8 незавершених задач не більше 8 (без ліміту — 67); після відмови виконавця ефект один; задачі вбитого вузла виконав інший.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О3.1. Задачі й повтор | `backend/src/executor/`, `channels/channel-queue.ts` | дослід ЛР3, `make integration-test` |
+| О3.2. Ліміт незавершених | `channels/channel-queue.ts` | дослід ЛР3, `results/dpc-lab3/slowdown-*.csv` |
+| О3.3. Атомарний ефект | `channels/effect-receiver.ts`, `migrations/006_channel_effects.sql` | `make integration-test` |
+| О3.4. Відмова після ефекту | `executor/task-executor.ts` | дослід ЛР3, `results/dpc-lab3/fault.csv` |
+
+### DPC ЛР4. Пакетний звіт у Spark
+
+Дослід: `node experiments/dpc-lab4/run.mjs`.
+
+2 000 000 рядків, звіт дорівнює еталону; сіль зменшує найбільшу задачу з 30 до 20 % записів; втрата виконавця результату не змінює.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О4.1. Дані | `analytics/jobs/generate_history.py` | 2 000 000 рядків, seed, частка ключа |
+| О4.2. Звіт через API | `analytics/jobs/report.py`, `backend/src/analytics/` | `make integration-test`, тест стенда |
+| О4.3. Еталон | `backend/src/analytics/report-reference.ts` | тест стенда, дослід ЛР4 |
+| О4.4. План і перекіс | `report.py` (`--salt`) | дослід ЛР4, `results/dpc-lab4/` |
+| О4.5. Втрата виконавця | ті самі | дослід ЛР4 |
+
+### DPC ЛР5. Потокове оброблення
+
+Дослід: `node experiments/dpc-lab5/run.mjs`.
+
+Запізнення 30 хв — вікна дорівнюють пакетним; 5 хв — 3 з 14 подій відкинуто; після аварії результат той самий.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О5.1. Події й дублікати | `analytics/jobs/stream.py` | дослід ЛР5 |
+| О5.2. Вікна за часом події | `stream.py`, `GET /v1/panel` | тест стенда, дослід ЛР5 |
+| О5.3. Вплив запізнення | ті самі | дослід ЛР5, `results/dpc-lab5/` |
+| О5.4. Відновлення | `stream.py`, `migrations/009_panel_windows.sql` | дослід ЛР5 |
+| О5.5. Порівняння з пакетним | `backend/src/analytics/windows.ts` | `make integration-test`, дослід ЛР5 |
+
+### DPC ЛР6. Координація ролі
+
+Дослід: `node experiments/dpc-lab6/run.mjs`.
+
+Перехід ролі: 4,9–5,5 с після `kill`, 0,85–0,96 с після `stop`; із захистом запис старого власника відхилено.
+
+| Пункт | Де реалізовано | Як перевірити |
+|---|---|---|
+| О6.1. Оренда ролі | `backend/src/allocation/coordinator.service.ts` | дослід ЛР6, `results/dpc-lab6/` |
+| О6.2. Перевірка покоління | `allocation/allocation.service.ts`, `migrations/010_room_assignments.sql` | `make integration-test` |
+| О6.3. Старий власник | ті самі | дослід ЛР6 |
+
+## 7. Досліди
+
+Дані кожен дослід створює сам (типи номерів `rt-lab-*`, окремі теми й контрольні точки) і
+прибирає наприкінці. Умови та записаний до запуску прогноз — у `README.md` поруч зі сценарієм,
+фактичні числа — у `results/`.
+
+| Дослід | Режим і команда | Дані | Що видно |
+|---|---|---|---|
+| одночасні запити (Web) | `node experiments/web-lab2/run.mjs` | тип з одним номером, 20 × 30 запитів | інваріант тримається через обидва примірники |
+| без захисту й із захистом (DPC) | `node experiments/dpc-lab1/run.mjs`; режим `RESOURCE_MODE=unsafe\|locked` | тип із 5 номерами, 40 запитів | 8 проти 5 підтверджень |
+| спільна сума (DPC) | `POST /v1/compute` з `mode=none\|lock\|local` | функція картки, n = 2·10⁶ | `none` губить додавання |
+| поділ роботи між потоками (DPC) | `split=block\|cyclic`, дослід ЛР2 | n = 2·10⁸ | вплив нерівномірності на прискорення |
+| пул у `compute` і задачі (DPC) | `EXECUTION=local\|tasks`; досліди ЛР1 і ЛР3 | повільний виклик, черга 50 | пул одного процесу; виконавці з лімітом незавершених і відмовами |
+| перекіс (DPC) | `--salt 0\|8`, дослід ЛР4 | 2 000 000 рядків, seed 2027 | розподіл записів між задачами |
+| водяний знак (DPC) | `WATERMARK_MINUTES=30\|5`, дослід ЛР5 | 14 подій із запізнілими й повторами | що відкидається й коли з’являються вікна |
+| стара роль (DPC) | `FENCING=on\|off`, дослід ЛР6 | тип із 2 номерами | подвійне призначення без перевірки покоління |
+| клієнт попередньої версії (Web) | `node experiments/web-lab6/run.mjs`; образ `v1` — з коміту перед міграцією 011 | стале навантаження 40 операцій/с | оновлення й повернення без технічних помилок |
+
+Небезпечні режими (`unsafe`, `FENCING=off`, `mode=none`) вмикаються лише дослідами на окремих
+тестових даних; типові значення — захищені.
+
+## 8. Межі гарантій і керовані відмови
+
+**Керовані відмови** працюють лише з `FAULTS=on`; місце задає прапорець
+`PUT /faults/<назва>` або файл у каталозі відмов:
+
+| Назва | Що відбувається | Де перевіряється |
+|---|---|---|
+| `after_commit_before_response` | процес завершується після фіксації, до відповіді | Web ЛР2 |
+| `publisher_before_send` | публікатор падає перед надсиланням події | Web ЛР4 |
+| `after_external_before_commit` | обробник падає після відповіді шлюзу | Web ЛР4 |
+| `after_effect_before_ack` | виконавець падає після ефекту, до підтвердження задачі | DPC ЛР3 |
+| `allocator_hold_<назва>` | координатор зупиняється між перевіркою ролі та записом | DPC ЛР6 |
+
+**Межі гарантій:**
+
+- досліди виконано на одній машині (Apple M4, Docker з 8 ГБ); вони не говорять про мережеві
+  розділення між вузлами та втрату дисків;
+- PostgreSQL і Kafka — по одному примірнику: їхня відмова зупиняє зміни стану;
+- «ефект один» забезпечують ідемпотентний ключ шлюзу та приймач ефектів, а не брокер: події
+  доставляються щонайменше один раз;
+- запис у WebSocket не є підтвердженням отримання — повноту дає лише стрічка;
+- координація ролі захищає ресурс, що перевіряє покоління; сторонній ресурс без такої перевірки
+  захищеним не стане;
+- результати оновлення під навантаженням отримано на 40 операціях/с і не є гарантією для іншого
+  навантаження.
+
+Межі кожного механізму — у відповідному підрозділі «Архітектури».
+
+## Відмінності від каркасів
 
 - Сторінку стороннього походження з каркаса (`tools/evil-origin`) подає `serve.mjs` на Node
   замість `python -m http.server`.

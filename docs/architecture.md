@@ -2,39 +2,7 @@
 
 ## Компоненти
 
-<!-- diagram: architecture -->
-```mermaid
-flowchart TD
-  browser[Браузер · клієнт Next.js :8081] -->|:8080, CORS| nginx[nginx · least_conn]
-  nginx --> a[app-a · ROLE=api]
-  nginx --> b[app-b · ROLE=api]
-  dpc[Клієнт DPC] -->|:8000| compute[compute · ROLE=compute]
-  compute -->|задачі| kafka[(Kafka)]
-  kafka --> executors[executor ×2 · ROLE=executor]
-  executors -->|PUT ефект| compute
-  compute --> pg
-  a --> pg[(PostgreSQL)]
-  b --> pg
-  publisher[publisher] -->|читає outbox| pg
-  publisher -->|domain-events| kafka
-  kafka --> worker[worker]
-  worker -->|POST /charge| sim[external-sim · платіжний шлюз]
-  worker --> pg
-  publisher -->|notifications| kafka
-  kafka --> gw[gateway-a, gateway-b · ROLE=gateway]
-  browser -->|/v1/ws| nginx
-  nginx --> gw
-  gw -->|квитки й сесії| pg
-  compute -->|POST /jobs| runner[spark-runner]
-  runner --> spark[(Spark · master і 2 workers)]
-  stream[stream] --> spark
-  kafka -->|stay-events| stream
-  stream -->|вікна| pg
-  ca[coordinator-a, coordinator-b] -->|оренда ролі| etcd[(etcd)]
-  ca -->|покоління й призначення| compute
-  compute -->|власник ролі| etcd
-  migrate[migrate] -->|SQL-міграції| pg
-```
+Схема компонентів — у [README](../README.md), розділ «Архітектура».
 
 Увесь бекенд — один пакет NestJS і один образ; роль процесу задає змінна `ROLE`, кожна роль має
 власний кореневий модуль (`backend/src/roles/`). Клієнт працює поза Compose й звертається до Web
