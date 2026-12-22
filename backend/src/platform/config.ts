@@ -51,6 +51,9 @@ export interface AppConfig {
   /** Notifications for the gateways; every gateway reads all of it. */
   notificationsTopic: string;
   workerGroup: string;
+  /** Analytics: the job runner and the shared volume of Spark. */
+  runnerUrl: string;
+  analyticsDir: string;
   /** Pause of the publisher when the outbox is empty. */
   outboxPollMs: number;
   /** The payment gateway and the longest wait for one answer of it. */
@@ -168,6 +171,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     eventsTopic: env['EVENTS_TOPIC'] || 'domain-events',
     notificationsTopic: env['NOTIFICATIONS_TOPIC'] || 'notifications',
     workerGroup: env['WORKER_GROUP'] || 'worker',
+    runnerUrl: env['RUNNER_URL'] || 'http://localhost:8010',
+    analyticsDir: env['ANALYTICS_DIR'] || '/data',
     outboxPollMs: integer('OUTBOX_POLL_MS', 500, 10),
     gatewayUrl,
     gatewayTimeoutMs: integer('GATEWAY_TIMEOUT_MS', 10_000, 100),

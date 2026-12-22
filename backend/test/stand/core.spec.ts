@@ -181,3 +181,40 @@ describe('channel booking on compute', () => {
     expect(await resource.json()).toMatchObject({ invariant_ok: true });
   });
 });
+
+describe('analytics on the stand', () => {
+  const headers = { Authorization: `Bearer ${process.env['API_TOKEN'] ?? 'dev-token'}` };
+  const get = async <T>(path: string) =>
+    (await (await fetch(`${INSTANCES.compute}${path}`, { headers })).json()) as T;
+
+  it('computes the report in Spark and it agrees with the reference', async () => {
+    const started = await fetch(`${INSTANCES.compute}/v1/reports/main/refresh`, {
+      method: 'POST',
+      headers,
+    });
+    expect([202, 409]).toContain(started.status);
+    type Rows = { job?: { state: string }; rows: Record<string, number | string>[] };
+    let report = await get<Rows>('/v1/reports/main');
+    for (let attempt = 0; attempt < 120 && report.job?.state === 'running'; attempt += 1) {
+      await sleep(1000);
+      report = await get<Rows>('/v1/reports/main');
+    }
+    expect(report.job?.state).toBe('done');
+
+    const reference = await get<Rows>('/v1/reports/main/reference');
+    // groups are compared by their keys, not by the order of the rows
+    const byKey = (rows: Rows['rows']) =>
+      Object.fromEntries(rows.map((row) => [`${row['hotel_id']} ${row['month']}`, row]));
+    const published = byKey(report.rows);
+    expect(Object.keys(published).length).toBe(reference.rows.length);
+    for (const [key, expected] of Object.entries(byKey(reference.rows))) {
+      for (const [name, value] of Object.entries(expected)) {
+        if (typeof value === 'number') {
+          expect(published[key]?.[name]).toBeCloseTo(value, 9);
+        } else {
+          expect(published[key]?.[name]).toBe(value);
+        }
+      }
+    }
+  }, 150_000);
+});

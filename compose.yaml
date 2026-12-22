@@ -23,6 +23,37 @@ x-backend: &backend
     start_period: 30s
     start_interval: 1s
 
+x-spark: &spark
+  build: ./analytics
+  image: hotelstay-spark:${APP_TAG:-dev}
+  profiles: [core]
+  restart: unless-stopped
+  environment:
+    SPARK_CONF_DIR: /opt/spark-conf
+    DATABASE_URL: postgresql://app:app@postgres:5432/app
+    KAFKA_BOOTSTRAP: kafka:9092
+    SPARK_AQE: ${SPARK_AQE:-on}
+    BROADCAST_THRESHOLD: ${BROADCAST_THRESHOLD:-10m}
+    REPORT_ROWS: ${REPORT_ROWS:-20000}
+    FAULTS: 'on'
+  volumes:
+    - analytics:/data
+    - faults:/faults
+    - ./analytics/jobs:/jobs:ro
+    - ./configs/spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
+
+x-spark-worker: &spark-worker
+  <<: *spark
+  command:
+    - spark-class
+    - org.apache.spark.deploy.worker.Worker
+    - spark://spark-master:7077
+    - --cores
+    - '2'
+    - --memory
+    - 2g
+  depends_on: [spark-master]
+
 services:
   nginx:
     image: nginx:1.31.7
@@ -88,11 +119,14 @@ services:
       EXECUTION: ${EXECUTION:-tasks}
       IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-8}
       KAFKA_BOOTSTRAP: kafka:9092
+      # analytics: the Spark job runner
+      RUNNER_URL: http://spark-runner:8000
       # kafkajs 2.2.4 on Node 24 sets negative timers; the warning is not a JSON log line
       NODE_OPTIONS: --disable-warning=TimeoutNegativeWarning
     # flags of the controlled failures are created here and taken by the executors
     volumes:
       - faults:/faults
+      - analytics:/data:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -216,6 +250,38 @@ services:
       - "127.0.0.1:${SIM_PORT:-8090}:8000"
     depends_on: {}
 
+  # Spark for the report (DPC lab 4) and the streaming job (lab 5); one image for all
+  spark-master:
+    <<: *spark
+    command: [spark-class, org.apache.spark.deploy.master.Master, --host, spark-master]
+    depends_on: {}
+
+  spark-worker-1: *spark-worker
+  spark-worker-2: *spark-worker
+
+  # starts report jobs on request of compute; first writes the small data set of the report
+  spark-runner:
+    <<: *spark
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /data/spark-events &&
+        python /jobs/generate_history.py --rows $${REPORT_ROWS:-20000} --out /data/report &&
+        exec python /runner/runner.py
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 5s
+      retries: 20
+    depends_on:
+      - spark-master
+      - spark-worker-1
+      - spark-worker-2
+
   postgres:
     image: postgres:17.11
     profiles: [core]
@@ -301,3 +367,5 @@ volumes:
   kafkadata:
   faults:
   simdata:
+  # data, reports and checkpoints of Spark
+  analytics:

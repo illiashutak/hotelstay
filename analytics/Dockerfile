@@ -2,7 +2,7 @@
 # PySpark refuses to run when the driver and the executors have different Python minor
 # versions: every Spark container is built from this one file. The pyspark package ships the
 # Spark distribution itself (bin/spark-submit, bin/spark-class, jars), so no separate download.
-FROM python:3.14-slim-trixie
+FROM python:3.14.11-slim-trixie
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openjdk-21-jre-headless procps \
@@ -12,7 +12,7 @@ RUN apt-get update \
 ENV PYTHONUNBUFFERED=1 \
     JAVA_HOME=/opt/java
 
-COPY spark/requirements.txt /build/requirements.txt
+COPY requirements.txt /build/requirements.txt
 RUN pip install --no-cache-dir -r /build/requirements.txt
 
 ENV SPARK_HOME=/usr/local/lib/python3.14/site-packages/pyspark \
@@ -22,10 +22,11 @@ ENV PATH="$SPARK_HOME/bin:$PATH"
 
 # Lab 5: the Kafka source of Structured Streaming, fetched once at build time.
 # The connector version must equal the PySpark version; PySpark 4.x uses Scala 2.13.
-COPY spark/fetch_kafka_jars.py /build/
+COPY fetch_kafka_jars.py /build/
 RUN python /build/fetch_kafka_jars.py && cp /tmp/ivy/jars/*.jar "$SPARK_HOME/jars/" && rm -rf /tmp/ivy
 
-COPY spark/runner.py /runner/runner.py
-COPY spark/jobs/ /jobs/
+COPY runner.py /runner/runner.py
+COPY jobs/ /jobs/
 WORKDIR /jobs
-RUN mkdir -p /data
+# /faults is a volume shared with the backend, whose processes are not root
+RUN mkdir -p /data /faults && chmod 1777 /faults

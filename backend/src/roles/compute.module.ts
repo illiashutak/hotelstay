@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AnalyticsModule } from '../analytics/analytics.module';
 import { ChannelsModule } from '../channels/channels.module';
 import { ForecastModule } from '../forecast/forecast.module';
 import type { AppConfig } from '../platform/config';
@@ -11,7 +12,7 @@ export class ComputeModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: ComputeModule,
-      imports: [PlatformModule.register(config), ChannelsModule, ForecastModule],
+      imports: [PlatformModule.register(config), ChannelsModule, ForecastModule, AnalyticsModule],
       controllers: [MetricsController],
     };
   }

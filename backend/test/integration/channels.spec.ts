@@ -317,12 +317,13 @@ describe('partner channel bookings on PostgreSQL', () => {
   });
 
   it('has checked a response of every operation of the contract', () => {
-    // the calculation routes are checked by forecast.spec.ts, the receiver by tasks.spec.ts
-    expect(contract.uncovered().sort()).toEqual([
-      'applyChannelEffect',
-      'getCompute',
-      'getHealth',
-      'startCompute',
-    ]);
+    // the calculation routes are checked by forecast.spec.ts, the receiver by tasks.spec.ts,
+    // the report by analytics.spec.ts
+    expect(contract.uncovered().sort()).toEqual(
+      [
+        ...['applyChannelEffect', 'getCompute', 'getHealth', 'startCompute'],
+        ...['refreshReport', 'getReport', 'getReportReference'],
+      ].sort(),
+    );
   });
 });

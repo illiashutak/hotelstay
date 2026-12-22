@@ -16,6 +16,8 @@ tags:
     description: Бронювання партнерських каналів і стан ресурсу
   - name: forecast
     description: Прогноз номероночей (ЛР2)
+  - name: analytics
+    description: Звіт Spark (ЛР4)
 paths:
   /health:
     get:
@@ -221,6 +223,67 @@ paths:
               schema: { $ref: '#/components/schemas/ComputeJob' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/reports/main/refresh:
+    post:
+      tags: [analytics]
+      operationId: refreshReport
+      summary: Запустити звіт Spark «середня ціна й завантаженість за готелями й місяцями»
+      responses:
+        '202':
+          description: Задачу запущено
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { $ref: '#/components/schemas/ReportJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/reports/main:
+    get:
+      tags: [analytics]
+      operationId: getReport
+      summary: Стан останньої задачі й опублікований звіт
+      responses:
+        '200':
+          description: Стан і рядки звіту
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, result_run, rows]
+                properties:
+                  job: { $ref: '#/components/schemas/ReportJob' }
+                  result_run:
+                    type: [string, 'null']
+                    description: Запуск, чиї рядки повернуто
+                  rows:
+                    type: array
+                    items: { $ref: '#/components/schemas/ReportRow' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/reports/main/reference:
+    get:
+      tags: [analytics]
+      operationId: getReportReference
+      summary: Еталон того самого набору, обчислений без Spark
+      responses:
+        '200':
+          description: Рядки еталона
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows]
+                properties:
+                  rows:
+                    type: array
+                    items: { $ref: '#/components/schemas/ReportRow' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 components:
   securitySchemes:
     apiToken:
@@ -259,6 +322,11 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: Залежність недоступна або дані ще не підготовлені
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     QueueFull:
       description: Черга заповнена, запит не прийнято
       headers:
@@ -268,6 +336,28 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    ReportJob:
+      type: object
+      required: [run, state]
+      properties:
+        run: { type: string }
+        state: { type: string, enum: [running, done, failed] }
+    ReportRow:
+      type: object
+      required:
+        [hotel_id, name, currency, rooms, month, room_nights, revenue_minor, capacity_nights,
+         avg_price_minor, occupancy]
+      properties:
+        hotel_id: { type: string }
+        name: { type: string }
+        currency: { type: string }
+        rooms: { type: integer }
+        month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        room_nights: { type: integer }
+        revenue_minor: { type: string, pattern: '^[0-9]+$', description: 'Точна сума, мінорні одиниці' }
+        capacity_nights: { type: integer }
+        avg_price_minor: { type: number, description: revenue_minor / room_nights }
+        occupancy: { type: number, description: room_nights / capacity_nights }
     ComputeCreate:
       type: object
       required: [a, b, n, workers]
