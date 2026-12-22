@@ -327,8 +327,12 @@ describe('bookings on PostgreSQL', () => {
   it('has checked a response of every operation of the contract', () => {
     // GET /health is checked by the stand tests and the unit tests
     // the routes of login and access are checked by access.spec.ts
-    // the prepayment and its operation are checked by prepayments.spec.ts
-    const elsewhere = ['createPrepayment', 'getOperation', 'getHealth', 'getMe', 'login', 'logout'];
+    // checked by prepayments.spec.ts, notifications.spec.ts, access.spec.ts and the stand tests
+    const elsewhere = [
+      ...['createPrepayment', 'getOperation', 'getHealth', 'getMe', 'login', 'logout'],
+      ...['createWsTicket', 'listNotifications', 'getNotificationsHead'],
+      'openNotificationChannel',
+    ];
     expect(contract.uncovered().sort()).toEqual(
       ['closeRoomType', 'updateBooking', ...elsewhere].sort(),
     );

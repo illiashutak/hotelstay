@@ -20,6 +20,8 @@ tags:
     description: Бронювання гостя
   - name: staff
     description: Функції персоналу готелю
+  - name: notifications
+    description: Стрічка сповіщень і канал WebSocket
 paths:
   /health:
     get:
@@ -427,6 +429,86 @@ paths:
               schema: { $ref: '#/components/schemas/Operation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/me/notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: Мої сповіщення після позиції, у порядку позицій
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Сповіщення з позиціями, більшими за `after`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/me/notifications/head:
+    get:
+      tags: [notifications]
+      operationId: getNotificationsHead
+      summary: Найбільша позиція моєї стрічки (0, якщо сповіщень немає)
+      responses:
+        '200':
+          description: Позиція
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [position]
+                properties:
+                  position: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/ws-tickets:
+    post:
+      tags: [notifications]
+      operationId: createWsTicket
+      summary: Одноразовий квиток для WebSocket, діє 30 с
+      responses:
+        '201':
+          description: Квиток
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expires_at]
+                properties:
+                  ticket: { type: string }
+                  expires_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/ws:
+    get:
+      tags: [notifications]
+      operationId: openNotificationChannel
+      summary: Канал сповіщень WebSocket через шлюз
+      description: |
+        Квиток передається в `?ticket=`, заголовок `Origin` — лише походження клієнта. Сервер
+        надсилає текстові кадри з одним об'єктом `Notification` кожен; повідомлень клієнта не
+        очікує. Коди закриття: 1008 — сесію завершено, 1012 — шлюз перезапускається.
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '101':
+          description: З'єднання встановлено (WebSocket)
+        '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
     bearerAuth:
@@ -499,6 +581,14 @@ components:
             null, поки операція не завершена; далі платіж (`effect_id`, `amount_minor`,
             `currency`) або причина невдачі (`reason`; `refund_required`, якщо шлюз уже взяв гроші)
           type: [object, 'null']
+    Notification:
+      type: object
+      required: [position, kind, payload, created_at]
+      properties:
+        position: { type: integer, minimum: 1, description: Зростає без пропусків для користувача }
+        kind: { type: string, examples: [booking.confirmed, prepayment.failed, room_type.closed] }
+        payload: { type: object }
+        created_at: { type: string, format: date-time }
     Problem:
       type: object
       required: [type, title, status]
