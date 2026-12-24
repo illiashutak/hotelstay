@@ -6,5 +6,5 @@ department: ""
 city: Харків
 teacher: Ковтуненко А.Р.
 topic: Готель (HotelStay)
-# address of the published repository; empty until it is published
-repository: ""
+# address of the published repository
+repository: "https://github.com/illiashutak/hotelstay"
