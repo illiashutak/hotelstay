@@ -85,7 +85,8 @@ $body$
 
 = Додатки
 $if(repository)$
-Репозиторій проєкту: #link("$repository$").
+// pandoc escapes the slashes of the address, and a Typst string keeps the backslashes
+Репозиторій проєкту: #link("$repository$".replace("\\", "")).
 $else$
 Репозиторій проєкту: локальний, гілка `main`; у віддалений репозиторій ще не опублікований.
 $endif$
