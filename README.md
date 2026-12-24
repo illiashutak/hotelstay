@@ -1,50 +1,27 @@
 # HotelStay — бронювання готелів
 
-Курсовий проєкт, спільний для двох курсів: сайт бронювання з передоплатою та живими
-сповіщеннями (Web) і обробка бронювань партнерських каналів, розрахунки, аналітика та
-розподіл номерів (DPC). Обидві частини продають один залишок номерів.
+Курсовий проєкт двох курсів: сайт бронювання з передоплатою та живими сповіщеннями (Web) і
+черга партнерських каналів, аналітика та розподіл номерів (DPC). Обидві частини продають один
+залишок номерів.
 
-NestJS (TypeScript) · Next.js · PostgreSQL · Kafka · nginx · Spark · etcd · Docker Compose
-
-```bash
-cp .env.example .env
-```
-
-```bash
-docker compose up -d --build --wait
-```
+NestJS · Next.js · PostgreSQL · Kafka · nginx · Spark · etcd · Docker Compose
 
 ## 1. Курс і тема
 
-- Курси: «Обмін даними у Web-застосунках» (Web) і «Розподілені та паралельні обчислення» (DPC).
-- Тема: **C07 «Готелі»**.
-- Склад команди: одна особа, див. [«Виконавець»](#виконавець).
-- Репозиторій: <https://github.com/illiashutak/hotelstay>.
+«Обмін даними у Web-застосунках» і «Розподілені та паралельні обчислення», тема **C07 «Готелі»**.
+Команда — [одна особа](#виконавець). Репозиторій: <https://github.com/illiashutak/hotelstay>.
 
 ## 2. Проєкт
 
-- **Ролі.** Гість (`user`) бронює, сплачує першу ніч і отримує сповіщення; персонал (`staff`)
-  закриває тип номера на дати.
-- **Головна операція** — бронювання кількох ночей: `POST /v1/bookings` з `Idempotency-Key`; потім
-  передоплата як довга операція.
-- **Спільний ресурс та інваріант:** на кожну ніч бронювань номерів певного типу не більше, ніж
-  номерів цього типу; кілька ночей бронюються всі або жодної.
-- **Розрахунок ЛР2:** прогноз зайнятих номероночей — паралельний чисельний інтеграл функції
-  попиту.
-- **Звіт і потік:** пакетний звіт Spark (ціна ночі й завантаженість за готелями та місяцями) і
-  заселення готелів у годинних вікнах часу події.
-- **Ресурс із роллю:** номери кімнат призначає один координатор, обраний через etcd.
+Гість бронює кілька ночей і сплачує першу, персонал закриває номери на дати. **Інваріант:** на
+кожну ніч бронювань номерів певного типу не більше, ніж номерів; ночі бронюються всі або жодної.
+DPC додає паралельний прогноз номероночей, пакетний звіт Spark, потік заселень і призначення
+номерів одним координатором.
 
-### Модель області
+<details><summary>Модель області: сутності, стани, параметри</summary>
 
-| Сутність | Що це |
-|---|---|
-| `hotel` | готель: часова зона, валюта, час заїзду |
-| `room_type` | тип номера й кількість таких номерів |
-| `room_night` | вільні номери типу на конкретну ніч, ціна, ознака «закрито» |
-| `booking` | бронювання гостя: дати, сума, передоплата, стан, версія |
-| `app_user` | гість або персонал |
-| `service_package`, `booking_package` | пакет послуг готелю та куплений пакет із ціною покупки |
+Сутності: `hotel`, `room_type` (тип і кількість номерів), `room_night` (вільні номери на ніч і
+ціна), `booking`, `app_user` (гість або персонал), `service_package` і `booking_package`.
 
 <!-- diagram: booking-states -->
 ```mermaid
@@ -58,8 +35,8 @@ stateDiagram-v2
   cancelled --> [*]
 ```
 
-`held` і `confirmed` займають номер на всі свої ночі; `cancelled` і `expired` повертають їх рівно
-один раз. `confirmed` ставить лише обробник передоплати. Прострочення настає за часом бази.
+`held` і `confirmed` займають номер; `cancelled` і `expired` повертають його рівно один раз.
+`confirmed` ставить лише обробник передоплати.
 
 Числові параметри — навчальні припущення:
 
@@ -71,6 +48,8 @@ stateDiagram-v2
 | гроші | цілі мінімальні одиниці валюти готелю |
 | заїзд не раніше | сьогодні за часовою зоною готелю |
 | перегляд залишку / сторінка списку | 1–62 ночі / 1–50, типово 20 |
+
+</details>
 
 ## 3. Архітектура
 
@@ -108,31 +87,20 @@ flowchart LR
   migrate[migrate] -->|SQL-міграції| pg
 ```
 
-Увесь бекенд — один пакет NestJS і один образ; роль процесу задає `ROLE`. Клієнт працює поза
-Compose й звертається лише до Web через nginx; DPC API викликають сценарії й тести з токеном.
+Один образ NestJS, роль задає `ROLE`. Бронювання — одна транзакція; подія йде через `outbox` →
+`publisher` → Kafka → `worker` або шлюзи WebSocket.
 
-- **Шлях запиту:** клієнт → nginx → `app-a`/`app-b` → одна транзакція (ключ ідемпотентності,
-  ночі, бронювання, подія в `outbox`).
-- **Шлях події:** `outbox` → `publisher` → `domain-events` → `worker` → платіжний шлюз →
-  транзакція з результатом і сповіщенням.
-- **Шлях сповіщення:** `outbox` → `publisher` → `notifications` → обидва шлюзи → WebSocket;
-  пропущене клієнт дочитує зі стрічки.
+<details><summary>Ключові рішення та схема розрахунку</summary>
 
-Ключові рішення:
+- **Інваріант:** `SELECT … FOR UPDATE` ночей у порядку дат і `UPDATE … WHERE available > 0`.
+  Блокування, а не `SERIALIZABLE`: без циклу повторів і взаємних блокувань.
+- **Токен** у `sessionStorage`, у базі лише SHA-256. Cookie немає, тож немає CSRF; ризик — XSS.
+- **WebSocket:** одноразовий квиток (30 с) прив'язаний до сесії, після виходу з'єднання
+  закривається кодом 1008.
+- **Замість Ray** — Kafka: задача `channel-tasks`, повтор непідтвердженої, ліміт
+  `IN_FLIGHT_LIMIT`, результат через `PUT /v1/channel-effects/{request_id}`.
 
-- **Інваріант** тримають `SELECT … FOR UPDATE` ночей у порядку дат і `UPDATE … WHERE
-  available > 0`. Обрано блокування рядків, а не `SERIALIZABLE`: конфліктні запити чекають без
-  циклу повторів, однаковий порядок виключає взаємні блокування. М'ютекс у процесі не підходить,
-  бо екземплярів два.
-- **Токен** непрозорий, клієнт тримає його в `sessionStorage`, у базі лежить лише SHA-256. CSRF
-  немає, бо немає cookie; ціна — скрипт, впроваджений у сторінку клієнта, міг би його прочитати.
-- **Сесія і WebSocket.** Одноразовий квиток (30 с) прив'язаний до сесії; шлюз щосекунди перевіряє
-  сесії своїх з'єднань і після виходу закриває їх кодом 1008.
-- **Замість Ray** задачі несе Kafka: вузли — дві копії `executor`, задача — повідомлення
-  `channel-tasks`, повтор — непідтверджене зміщення дістає інший споживач, ліміт незавершених —
-  `IN_FLIGHT_LIMIT`, результат — `PUT /v1/channel-effects/{request_id}`.
-
-Розрахунок ЛР2: послідовні лише поділ на частини, запуск потоків і фінальне додавання.
+У розрахунку ЛР2 послідовні лише поділ на частини, запуск потоків і фінальне додавання.
 
 <!-- diagram: parallel-integral -->
 ```mermaid
@@ -148,277 +116,60 @@ flowchart TB
   reduce --> state["GET /v1/compute/{id}"]
 ```
 
-Докладніше: [поведінка механізмів](docs/mechanisms.md),
-[послідовності](docs/architecture.md),
-[ADR: один залишок для двох каналів](docs/adr/0001-room-night-two-channels.md).
+</details>
+
+Докладніше: [механізми](docs/mechanisms.md), [послідовності](docs/architecture.md),
+[ADR](docs/adr/0001-room-night-two-channels.md).
 
 ### Схема бази даних
 
-PostgreSQL, схему створюють `migrations/`. Суцільна лінія — зовнішній ключ, пунктирна — логічний
-зв'язок без нього; `null` — стовпець може бути порожнім. Службова таблиця `schema_migrations` не
-показана.
-
-**Готелі, бронювання, передоплата**
-
-<!-- diagram: data-model -->
+<!-- diagram: data-model-overview -->
 ```mermaid
 erDiagram
-  hotel ||--o{ room_type : "має"
-  room_type ||--o{ room_night : "по ночах"
-  room_type ||--o{ booking : "бронюється"
-  app_user ||--o{ booking : "володіє"
-  booking ||--o{ operation : "передоплата"
-  app_user ||--o{ operation : "запускає"
-  hotel ||--o{ service_package : "пропонує"
-  booking ||--o{ booking_package : "містить"
-  service_package ||--o{ booking_package : "куплений"
-  hotel {
-    text id PK
-    text name
-    text tz
-    char currency
-    time check_in_time
-  }
-  room_type {
-    text id PK
-    text hotel_id FK
-    text name
-    int rooms
-  }
-  room_night {
-    text room_type_id PK, FK
-    date night PK
-    int rooms FK
-    int available
-    bigint price_minor
-    bool closed
-  }
-  app_user {
-    text id PK
-    text login UK
-    text name
-    text role
-    text password_hash
-  }
-  booking {
-    uuid id PK
-    text user_id FK
-    text room_type_id FK
-    date check_in
-    int nights
-    text guest_name
-    bigint total_minor
-    bigint prepayment_minor
-    char currency
-    text status
-    int version
-    timestamptz created_at
-    timestamptz expires_at "null"
-    int room_no "null"
-    bigint services_minor "null"
-  }
-  operation {
-    uuid id PK
-    text user_id FK
-    uuid booking_id FK
-    text kind
-    text status
-    int version
-    jsonb result "null"
-    timestamptz created_at
-    timestamptz updated_at
-  }
-  service_package {
-    text id PK
-    text hotel_id FK
-    text name
-    bigint price_minor
-    bool per_night
-  }
-  booking_package {
-    uuid booking_id PK, FK
-    text package_id PK, FK
-    bigint amount_minor
-  }
+  direction TB
+  hotel ||--o{ room_type : ""
+  hotel ||--o{ service_package : ""
+  room_type ||--o{ room_night : ""
+  room_type ||--o{ booking : ""
+  app_user ||--o{ booking : ""
+  booking ||--o{ booking_package : ""
+  service_package ||--o{ booking_package : ""
+  booking ||--o{ operation : ""
+  app_user ||--o{ operation : ""
+  app_user ||--o{ session : ""
+  session ||--o{ ws_ticket : ""
+  app_user ||--o{ idempotency_key : ""
+  app_user ||--o{ notification : ""
+  app_user ||--o| notification_counter : ""
+  outbox ||..o{ processed_message : ""
+  channel_request ||--o| channel_booking : ""
+  channel_request ||--o| channel_effect : ""
+  channel_booking |o--o| channel_effect : ""
+  room_type ||--o{ channel_booking : ""
+  room_type ||--o{ room_assignment : ""
+  booking |o..o| room_assignment : ""
+  channel_booking |o..o| room_assignment : ""
+  room_assignment |o..o{ operation_history : ""
+  role_generation ||..o{ operation_history : ""
+  feature_flag
+  panel_window
 ```
 
-**Сесії, ідемпотентність, події та сповіщення**
-
-<!-- diagram: data-model-accounts -->
-```mermaid
-erDiagram
-  app_user ||--o{ session : "має"
-  session ||--o{ ws_ticket : "видає"
-  app_user ||--o{ idempotency_key : "має"
-  app_user ||--o{ notification : "отримує"
-  app_user ||--o| notification_counter : "позиція"
-  outbox ||..o{ processed_message : "оброблено"
-  session {
-    text token_hash PK
-    text user_id FK
-    timestamptz created_at
-    timestamptz expires_at
-  }
-  ws_ticket {
-    text ticket_hash PK
-    text session_hash FK
-    text user_id
-    timestamptz expires_at
-  }
-  idempotency_key {
-    text user_id PK, FK
-    text operation PK
-    text key PK
-    text fingerprint
-    text state
-    int status "null"
-    jsonb response "null"
-    timestamptz created_at
-    timestamptz expires_at
-  }
-  notification {
-    text user_id PK, FK
-    bigint position PK
-    text type
-    jsonb data
-    timestamptz created_at
-  }
-  notification_counter {
-    text user_id PK, FK
-    bigint last_position
-  }
-  outbox {
-    bigint seq PK
-    uuid id UK
-    text type
-    text entity_id
-    int entity_version
-    jsonb data
-    timestamptz occurred_at
-    timestamptz published_at "null"
-  }
-  processed_message {
-    text handler PK
-    uuid event_id PK
-    timestamptz processed_at
-  }
-  feature_flag {
-    text name PK
-    bool enabled
-    timestamptz updated_at
-  }
-```
-
-**Партнерські канали, розподіл номерів, аналітика (DPC)**
-
-<!-- diagram: data-model-dpc -->
-```mermaid
-erDiagram
-  channel_request ||--o| channel_booking : "стає"
-  channel_request ||--o| channel_effect : "ефект"
-  channel_booking |o--o| channel_effect : "створює"
-  room_type ||--o{ channel_booking : "бронюється"
-  room_type ||--o{ room_assignment : "номери"
-  channel_booking |o..o| room_assignment : "номер"
-  room_assignment |o..o{ operation_history : "записи"
-  role_generation ||..o{ operation_history : "покоління"
-  room_type {
-    text id PK
-  }
-  channel_request {
-    text request_id PK
-    text room_type_id
-    date check_in
-    int nights
-    text state
-    text reason "null"
-    text accepted_by
-    timestamptz received_at
-    bigint received_ns
-    bigint started_ns "null"
-    bigint finished_ns "null"
-    bigint delivered_ns "null"
-    text guest_id "null"
-  }
-  channel_booking {
-    uuid booking_id PK
-    text request_id UK, FK
-    text room_type_id FK
-    date check_in
-    int nights
-    bigint total_minor
-    char currency
-    timestamptz confirmed_at
-  }
-  channel_effect {
-    text request_id PK, FK
-    text decision
-    text reason "null"
-    uuid booking_id FK "null"
-    int deliveries
-    timestamptz created_at
-  }
-  room_assignment {
-    uuid booking_id PK
-    uuid assignment_id UK
-    text source
-    text room_type_id FK
-    int room_no
-    date check_in
-    int nights
-    bigint generation
-    timestamptz assigned_at
-  }
-  role_generation {
-    text role PK
-    text owner "null"
-    bigint generation
-    timestamptz registered_at "null"
-  }
-  operation_history {
-    bigint seq PK
-    text kind
-    text owner
-    bigint generation
-    uuid booking_id "null"
-    text room_type_id "null"
-    int room_no "null"
-    bool accepted
-    text reason "null"
-    timestamptz at
-  }
-  panel_window {
-    text stream PK
-    text hotel_id PK
-    timestamptz window_start PK
-    timestamptz window_end
-    bigint check_ins
-    bigint batch_id
-    timestamptz written_at
-  }
-```
-
-`room_assignment.booking_id` вказує на `booking` або `channel_booking` (це визначає `source`), тому
-зовнішнього ключа там немає.
+Пунктир — зв'язок без зовнішнього ключа. [Усі стовпці, типи й ключі](docs/database.md).
 
 ## 4. Структура репозиторію
 
 | Шлях | Що там |
 |---|---|
-| `backend/src/` | `platform` (спільне), `roles` (кореневі модулі), `inventory`, `catalog`, `bookings`, `accounts`, `payments`, `notifications`, `simulator` (шлюз) — Web; `channels`, `executor`, `forecast`, `analytics`, `allocation` — DPC |
-| `backend/test/` | модульні, інтеграційні та стендові тести |
-| `frontend/` | клієнт Next.js |
-| `analytics/` | образ Spark і задачі PySpark: генератор, звіт, потік |
-| `contracts/` | OpenAPI Web і DPC — джерело правди; ролі маршрутів для `check` позначено `x-course` |
-| `migrations/`, `configs/` | SQL-міграції; nginx, теми Kafka, Spark |
-| `experiments/`, `results/` | сценарії дослідів і виміряне |
-| `docs/`, `reports/`, `tools/` | документація, тексти звітів, допоміжні сценарії |
+| `backend/`, `frontend/` | сервер NestJS з тестами; клієнт Next.js |
+| `analytics/` | Spark і задачі PySpark |
+| `contracts/`, `migrations/`, `configs/` | OpenAPI (ролі `check` — `x-course`), SQL, nginx і Kafka |
+| `experiments/`, `results/` | досліди та виміряне |
+| `docs/`, `reports/`, `tools/` | документація, звіти, сценарії |
 
 ## 5. Збирання й запуск
 
-**Потрібно:** Docker Engine 25+ і Compose 2.20.2+ (перевірено на 29.8.2 і 5.6.0, macOS arm64); від
-6 ГБ пам'яті для Docker; від 4 ядер (стільки займає Spark; перевірено на Apple M4, 10 ядер);
-Node.js 24 і `make` для перевірок; вільні порти 2379, 5432, 8000–8002, 8080–8082, 8090–8092, 9094.
+Docker Engine 25+, Compose 2.20.2+, від 6 ГБ пам'яті та 4 ядер, Node.js 24, `make`.
 
 ```bash
 cp .env.example .env
@@ -432,71 +183,46 @@ docker compose build
 docker compose up -d --wait
 ```
 
-Міграції та теми Kafka застосовуються самі під час запуску. Клієнт (http://localhost:8081):
-
 ```bash
 cd frontend && npm ci && npm run build && npm start
 ```
 
-Генератор історії для звіту (малий набір створюється сам; події потоку надсилає дослід DPC ЛР5):
+Клієнт — http://localhost:8081, API — :8080, DPC — :8000. Демовхід: `guest1` / `guest1-pass`,
+`admin` / `admin-pass`; токен DPC — `dev-token`. Усі перевірки — `make verify`, звіти —
+`make reports`, зупинка — `docker compose down`.
+
+<details><summary>Порти, параметри, генератор</summary>
+
+Вільні порти (лише `127.0.0.1`): 2379, 5432, 8000–8002, 8080–8082, 8090–8092, 9094.
+Міграції й теми Kafka застосовуються під час запуску.
+
+| Параметр (`.env`) | Типово |
+|---|---|
+| `HOLD_TTL_SECONDS` / `SESSION_TTL_SECONDS` / `IDEMPOTENCY_TTL_SECONDS` | 1800 / 28800 / 86400 |
+| `CLIENT_ORIGIN` | `http://localhost:8081` |
+| `QUEUE_CAPACITY` / `WORKERS` | 50 / 4 |
+| `EXECUTION` / `IN_FLIGHT_LIMIT` | `tasks` / 8 |
+| `RESOURCE_MODE` / `FENCING` / `LEASE_TTL_S` | `locked` / `on` / 5 |
+| `SIM_DELAY_MS` / `SIM_REJECT_SHARE` / `SIM_ERROR_SHARE` | 2000-8000 / 0.2 / 0.05 |
+| `REPORT_ROWS` / `WATERMARK_MINUTES` / `SHUTDOWN_DRAIN_MS` | 20000 / 15 / 2000 |
+
+Решта — у [.env.example](.env.example). Великий набір для звіту:
 
 ```bash
 docker compose exec spark-runner python /jobs/generate_history.py --rows 2000000 --out /data/bench
 ```
 
-Демокористувачі: `guest1` / `guest1-pass`, `guest2` / `guest2-pass` (гості), `admin` /
-`admin-pass` (персонал). Токен DPC — `API_TOKEN=dev-token`.
+Не видаляйте лише том `etcd`: покоління стануть меншими за зареєстровані в базі.
 
-| Параметр (`.env`) | Типово | Що задає |
-|---|---|---|
-| `HOLD_TTL_SECONDS` / `SESSION_TTL_SECONDS` | 1800 / 28800 | строк бронювання / сесії |
-| `IDEMPOTENCY_TTL_SECONDS` | 86400 | строк ключа ідемпотентності |
-| `CLIENT_ORIGIN` | `http://localhost:8081` | дозволене походження |
-| `QUEUE_CAPACITY` / `WORKERS` | 50 / 4 | черга й обробники |
-| `EXECUTION` / `IN_FLIGHT_LIMIT` | `tasks` / 8 | хто виконує запити каналу |
-| `RESOURCE_MODE` / `FENCING` | `locked` / `on` | захист ресурсу й покоління |
-| `LEASE_TTL_S` | 5 | оренда ролі |
-| `SIM_DELAY_MS` / `SIM_REJECT_SHARE` / `SIM_ERROR_SHARE` | 2000-8000 / 0.2 / 0.05 | платіжний шлюз |
-| `REPORT_ROWS` / `WATERMARK_MINUTES` | 20000 / 15 | звіт і потік |
-| `SHUTDOWN_DRAIN_MS` | 2000 | дренаж перед зупинкою |
-
-Повний список — [.env.example](.env.example). Адреси: API через nginx `:8080`, DPC `:8000`,
-`app-a`/`app-b` `:8001`/`:8002`, шлюзи `:8091`/`:8092`, симулятор `:8090`, PostgreSQL `:5432`
-(`app`/`app`), Kafka `:9094`, etcd `:2379`; усі лише на `127.0.0.1`.
-
-**Перевірка всього однією командою** (типи, лінт, тести, контракти, збірка, стенд):
-
-```bash
-make verify
-```
-
-PDF-звіти (у `reports/out/`):
-
-```bash
-make reports
-```
-
-Зупинка:
-
-```bash
-docker compose down
-```
-
-`down -v` видаляє дані. Не видаляйте лише том `etcd`: нові покоління стануть меншими за
-зареєстровані в базі, і ресурс їх відхилить.
+</details>
 
 ## 6. Лабораторні роботи
 
-Усі пункти перевіряє `make verify`; досліди запускаються окремо (розділ 7). Маршрути — у
-`contracts/`, зіставлення з доказами — [docs/traceability.md](docs/traceability.md).
+Виконано обов'язкові пункти; зіставлення з доказами — [traceability](docs/traceability.md).
 
-### Web ЛР1. Контракт, модель і перша операція
+<details><summary>Web ЛР1. Контракт, модель і перша операція</summary>
 
-Модель, схема, контракт, бронювання, список із курсором, журнал, клієнт.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О1.1. Модель області | розділ 2 | читання |
 | О1.2. Схема бази | `migrations/` | `make verify` |
@@ -507,15 +233,9 @@ docker compose down
 | О1.7. Клієнт | `frontend/` | `make client`; http://localhost:8081 |
 
 </details>
+<details><summary>Web ЛР2. Надійність операції</summary>
 
-### Web ЛР2. Надійність операції
-
-Інваріант за одночасних запитів, `Idempotency-Key` (повтор — та сама відповідь, інше тіло — 422,
-ще обробляється — 409), повтори в клієнті (до 5 спроб і 30 с).
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О2.1. Інваріант | `inventory/` | дослід `web-lab2` |
 | О2.2. Ідемпотентність | `bookings/idempotency.ts` | `make integration-test` |
@@ -523,19 +243,9 @@ docker compose down
 | О2.4. Повтори в клієнті | `frontend/lib/retry.ts` | `make client`, дослід `web-lab2` |
 
 </details>
+<details><summary>Web ЛР3. Вхід і доступ</summary>
 
-### Web ЛР3. Вхід і доступ
-
-Вхід і вихід, чужий об'єкт — 404, функція персоналу — 403, CORS лише для `CLIENT_ORIGIN`.
-Заборонений сценарій із чужого сайту (http://localhost:8082):
-
-```bash
-node tools/evil-origin/serve.mjs
-```
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О3.1. Вхід | `accounts/` | `make integration-test` |
 | О3.2. Доступ і функція персоналу | `bookings/`, `catalog/closing.service.ts` | `make integration-test` |
@@ -543,15 +253,9 @@ node tools/evil-origin/serve.mjs
 | О3.4. Вхід у клієнті | `frontend/app/` | клієнт |
 
 </details>
+<details><summary>Web ЛР4. Довгі операції, події та зовнішня система</summary>
 
-### Web ЛР4. Довгі операції, події та зовнішня система
-
-Передоплата `202` + операція, outbox, обробник, відновлення після відмов. Прийнятий платіж за вже
-простроченим бронюванням лише позначається `refund_required`.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О4.1. Асинхронна операція | `payments/operations.*` | `make integration-test` |
 | О4.2. Вихідні події | `platform/outbox.ts`, `payments/publish-batch.ts` | `make integration-test` |
@@ -560,14 +264,9 @@ node tools/evil-origin/serve.mjs
 | О4.5. Клієнт операції | `frontend/lib/operation.ts`, `app/prepayment.tsx` | `make client`; клієнт |
 
 </details>
+<details><summary>Web ЛР5. Сповіщення через WebSocket</summary>
 
-### Web ЛР5. Сповіщення через WebSocket
-
-Квиток і `Origin`, два шлюзи, стрічка з позиціями, дочитування після розриву.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О5.1. Авторизоване підключення | `notifications/gateway.ts`, `migrations/008_ws_tickets.sql` | `make integration-test` |
 | О5.2. Два шлюзи | `notifications/notify.ts`, `payments/outbox-publisher.ts` | `make integration-test`, дослід `web-lab5` |
@@ -575,19 +274,16 @@ node tools/evil-origin/serve.mjs
 | О5.4. Клієнт | `frontend/app/notifications.tsx` | `make client`; клієнт |
 
 </details>
+<details><summary>Web ЛР6. Зміна системи та поступове оновлення</summary>
 
-### Web ЛР6. Зміна системи та поступове оновлення
+| Пункт | Де | Перевірка |
+|---|---|---|
+| О6.1. Зміна та повернення | `migrations/011_service_packages.sql`, `platform/feature-flag.ts` | `packages.spec.ts`, дослід `web-lab6` |
+| О6.2. Сумісність | `docs/client-v1.json` | `compat.spec.ts` |
+| О6.3. Завершення (`/ready`, `SIGTERM`, 1012) | `platform/readiness.ts`, `notifications/gateway.ts` | `shutdown.spec.ts`, дослід `web-lab6` |
+| О6.4. Поступове оновлення | `tools/rolling-update.sh` | дослід `web-lab6` |
 
-Зміна: пакети послуг із ціною. Порядок: розширення схеми → `tools/rolling-update.sh` → заповнення
-старих рядків → прапорець.
-
-```bash
-docker compose run --rm --no-deps app-a node dist/bookings/backfill-services.js
-```
-
-```bash
-tools/feature-flag.sh on
-```
+Порядок оновлення: розширення схеми → `tools/rolling-update.sh` → `docker compose run --rm --no-deps app-a node dist/bookings/backfill-services.js` → `tools/feature-flag.sh on`.
 
 **Повернення** можливе після будь-якого кроку: прапорець вимкнути, повернути образ `v1`; схему
 назад не повертають. Образ `v1` збирається з коміту `2986dd3` (перед міграцією 011):
@@ -617,29 +313,10 @@ APP_TAG=v1 BUILD=0 READY_PATH=/health tools/rolling-update.sh app-a app-b gatewa
 | сповіщення `booking.confirmed` | `packages` необов'язкове | текст без пакетів |
 | ключ, збережений v1 | повертає збережену відповідь | — |
 
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
-|---|---|---|
-| О6.1. Зміна та повернення | `migrations/011_service_packages.sql`, `platform/feature-flag.ts` | `packages.spec.ts`, дослід `web-lab6` |
-| О6.2. Сумісність | `docs/client-v1.json` | `compat.spec.ts` |
-| О6.3. Завершення (`/ready`, `SIGTERM`, 1012) | `platform/readiness.ts`, `notifications/gateway.ts` | `shutdown.spec.ts`, дослід `web-lab6` |
-| О6.4. Поступове оновлення | `tools/rolling-update.sh` | дослід `web-lab6` |
-
 </details>
+<details><summary>DPC ЛР1. Сервіс із чергою та модель виконання</summary>
 
-### DPC ЛР1. Сервіс із чергою та модель виконання
-
-`202` і стани `queued → processing → done | rejected | failed`; обмежена черга (429), пул
-обробників, метрики `/metrics`.
-
-```bash
-curl -i -X POST http://localhost:8000/v1/channel-bookings -H 'Authorization: Bearer dev-token' -H 'Content-Type: application/json' -d '{"request_id":"demo-1","room_type_id":"rt-standard","check_in":"2027-09-01","nights":1}'
-```
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О1.1. Приймання | `channels/` | `make integration-test` |
 | О1.2. Обмежена черга | `channels/bounded-queue.ts` | дослід `dpc-lab1` |
@@ -648,19 +325,9 @@ curl -i -X POST http://localhost:8000/v1/channel-bookings -H 'Authorization: Bea
 | О1.5. Час і метрики | `channels/channel-view.ts`, `platform/metrics.ts` | дослід `dpc-lab1` |
 
 </details>
+<details><summary>DPC ЛР2. Паралельний розрахунок</summary>
 
-### DPC ЛР2. Паралельний розрахунок
-
-`worker_threads`; `method`: `midpoint`, `trapezoid`, `simpson`; `mode`: `local`, `lock`, `none`.
-Час вимірювання включає запуск потоків і передавання даних.
-
-```bash
-curl -i -X POST http://localhost:8000/v1/compute -H 'Authorization: Bearer dev-token' -H 'Content-Type: application/json' -d '{"a":0,"b":365,"n":20000000,"workers":4}'
-```
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О2.1. Паралельний інтеграл | `forecast/` | `make integration-test`, дослід `dpc-lab2` |
 | О2.2. Точність | `forecast/integrate.worker.js` | `results/dpc-lab2/accuracy.csv` |
@@ -668,15 +335,9 @@ curl -i -X POST http://localhost:8000/v1/compute -H 'Authorization: Bearer dev-t
 | О2.4. Спільна сума | `forecast/integrate.worker.js` | `results/dpc-lab2/shared-sum.csv` |
 
 </details>
+<details><summary>DPC ЛР3. Розподілені задачі</summary>
 
-### DPC ЛР3. Розподілені задачі
-
-Виконавці без доступу до бази, ліміт незавершених задач, ефект застосовується один раз за
-`request_id`.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О3.1. Задачі й повтор | `executor/`, `channels/channel-queue.ts` | дослід `dpc-lab3` |
 | О3.2. Ліміт незавершених | `channels/channel-queue.ts` | дослід `dpc-lab3` |
@@ -684,18 +345,9 @@ curl -i -X POST http://localhost:8000/v1/compute -H 'Authorization: Bearer dev-t
 | О3.4. Відмова після ефекту | `executor/task-executor.ts` | дослід `dpc-lab3` |
 
 </details>
+<details><summary>DPC ЛР4. Пакетний звіт у Spark</summary>
 
-### DPC ЛР4. Пакетний звіт у Spark
-
-```bash
-curl -X POST http://localhost:8000/v1/reports/main/refresh -H 'Authorization: Bearer dev-token'
-```
-
-`GET /v1/reports/main` — стан і рядки, `GET /v1/reports/main/reference` — еталон без Spark.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О4.1. Дані | `analytics/jobs/generate_history.py` | дослід `dpc-lab4` |
 | О4.2. Звіт через API | `analytics/jobs/report.py`, `backend/src/analytics/` | `make integration-test` |
@@ -704,18 +356,9 @@ curl -X POST http://localhost:8000/v1/reports/main/refresh -H 'Authorization: Be
 | О4.5. Втрата виконавця | ті самі | дослід `dpc-lab4` |
 
 </details>
+<details><summary>DPC ЛР5. Потокове оброблення</summary>
 
-### DPC ЛР5. Потокове оброблення
-
-Тема `stay-events`, годинні вікна заселень, дозволене запізнення `WATERMARK_MINUTES`; повтори
-`event_id` відкидаються в межах того самого горизонту. **Фіналізацію вікна** просуває подія з
-`event_time`, не меншим за кінець вікна плюс запізнення: у дослідному наборі це подія 14:00, яка
-за 30 хв закриває вікно [12:00, 13:00). `GET /v1/panel` повертає лише фіналізовані вікна,
-`GET /v1/panel/batch` рахує їх пакетно.
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О5.1. Події й дублікати | `analytics/jobs/stream.py` | дослід `dpc-lab5` |
 | О5.2. Вікна за часом події | `stream.py`, `GET /v1/panel` | дослід `dpc-lab5` |
@@ -723,20 +366,12 @@ curl -X POST http://localhost:8000/v1/reports/main/refresh -H 'Authorization: Be
 | О5.4. Відновлення | `stream.py`, `migrations/009_panel_windows.sql` | дослід `dpc-lab5` |
 | О5.5. Порівняння з пакетним | `analytics/windows.ts` | `make integration-test` |
 
+Фіналізацію вікна просуває подія з `event_time`, не меншим за кінець вікна плюс дозволене запізнення: у дослідному наборі подія 14:00 за 30 хв запізнення закриває вікно [12:00, 13:00).
+
 </details>
+<details><summary>DPC ЛР6. Координація ролі</summary>
 
-### DPC ЛР6. Координація ролі
-
-Оренда в etcd (TTL 5 с), покоління перевіряє сам ресурс у транзакції запису. Інваріант «один
-номер — одне бронювання на ніч»:
-
-```bash
-curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
-```
-
-<details><summary>Пункт → де → як перевірити</summary>
-
-| Пункт | Де реалізовано | Як перевірити |
+| Пункт | Де | Перевірка |
 |---|---|---|
 | О6.1. Оренда ролі | `allocation/coordinator.service.ts` | дослід `dpc-lab6` |
 | О6.2. Перевірка покоління | `allocation/allocation.service.ts` | `make integration-test` |
@@ -744,14 +379,11 @@ curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
 
 </details>
 
-**Спільна тема:** бронювання каналу з `guest_id` (DPC) → номер призначає координатор → `worker`
-(Web) сповіщає гостя → клієнт показує наживо. Тест: `a partner booking reaches the guest`.
-
 ## 7. Досліди
 
-Запуск: `node experiments/<назва>/run.mjs` на піднятому стенді. Дані кожен дослід створює й
-прибирає сам. Умови та записаний до запуску прогноз — у `experiments/<назва>/README.md`, числа — у
-`results/<назва>/` (одна машина, Apple M4).
+`node experiments/<назва>/run.mjs` на піднятому стенді.
+
+<details><summary>Режими, дані, очікуване й фактичне</summary>
 
 | Дослід і режим | Дані й параметри | Очікувано | Фактично |
 |---|---|---|---|
@@ -766,14 +398,21 @@ curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
 | `dpc-lab5`: `WATERMARK_MINUTES=30\|5` | 9 кроків, 14 надсилань | 30 хв = пакетний; 5 хв губить 2 запізнілі | так; за 30 хв відкинуто лише старий повтор |
 | `dpc-lab6`: `FENCING=on\|off`, `kill` і `stop` | тип із 2 номерами | перехід 3–6 с і < 2 с; без захисту дубль | 4,9–5,5 с і 0,85–0,96 с; дубль лише з `off` |
 
-Локальний пул ЛР1 замість задач — `EXECUTION=local`. Небезпечні режими (`unsafe`, `off`, `none`)
-вмикають лише досліди на власних тестових даних.
+Локальний пул замість задач — `EXECUTION=local`. Небезпечні режими вмикають лише досліди на
+власних даних.
+
+</details>
 
 ## 8. Межі гарантій і керовані відмови
 
-Відмови діють за `FAULTS=on`: сервіс забирає файл `/faults/<назва>` і пише в журнал `fault.hit`.
-Увімкнути: `docker compose exec <сервіс> touch /faults/<назва>`. Відновлення: Docker сам
-перезапускає впалий процес; паузу координатора знімає видалення файлу.
+Перевірено на одній машині: мережеві розділення й втрату дисків не досліджено. PostgreSQL і
+Kafka — по одному примірнику. Події доставляються щонайменше один раз, WebSocket не підтверджує
+отримання, повернення коштів і карантину немає.
+
+<details><summary>Керовані відмови</summary>
+
+`FAULTS=on`; увімкнути — `docker compose exec <сервіс> touch /faults/<назва>`, у журналі —
+`fault.hit`. Docker перезапускає впалий процес; паузу координатора знімає видалення файлу.
 
 | Назва | Сервіс | Що відбувається |
 |---|---|---|
@@ -784,32 +423,13 @@ curl http://localhost:8000/v1/history/check -H 'Authorization: Bearer dev-token'
 | `stream_after_write` | `stream` | падіння після запису вікон, до фіксації пакета |
 | `allocator_hold_coordinator-a` (або `-b`) | `coordinator-a` / `-b` | пауза між перевіркою ролі та записом |
 
-```bash
-docker compose exec app-a touch /faults/after_commit_before_response
-```
-
-Чого досліди **не** доводять:
-
-- все запускалося на одній машині: мережеві розділення та втрату дисків не перевірено;
-- PostgreSQL і Kafka — по одному примірнику, їхня відмова зупиняє зміни стану;
-- доставка подій — щонайменше один раз; «ефект один» дають ключ шлюзу та приймач ефектів;
-- запис у WebSocket не підтверджує отримання: повноту дає лише стрічка;
-- захист поколінням діє лише для ресурсу, який його перевіряє;
-- повернення коштів не виконується; карантину проблемних повідомлень немає;
-- оновлення без помилок виміряно лише для 40 операцій/с.
+</details>
 
 ## Відмінності від каркасів
 
-- Python замінено на TypeScript: сервер (NestJS 11, бо 12 — лише ESM), симулятор, координатор
-  (`etcd3`, перевіряє ключ кожні 500 мс), сторінка чужого походження. Python лишився тільки в
-  PySpark.
-- Замість Ray — Kafka та `executor` (задачі Ray пишуться лише на Python або Java).
-- Один `compose.yaml` і один Kafka; сервіс DPC `api` називається `compute`; порти лише на
-  `127.0.0.1`.
-- `pg_isready` — через TCP; `rolling-update.sh` перевіряє `/ready` (`READY_PATH`) через `node`.
-- Прибрано все, чого не вимагають обов'язкові пункти (AsyncAPI, канаркове оновлення, SSE тощо).
-
-Походження файлів і ліцензія — [NOTICE](NOTICE).
+Python замінено на TypeScript (крім PySpark), NestJS 11 замість 12 (лише ESM), Ray — на Kafka;
+сервіс `api` називається `compute`, `rolling-update.sh` перевіряє `/ready`; необов'язкове
+прибрано. Ліцензія — [NOTICE](NOTICE).
 
 ## Виконавець
 
