@@ -219,6 +219,7 @@ docker compose exec spark-runner python /jobs/generate_history.py --rows 2000000
 ## 6. Лабораторні роботи
 
 Виконано обов'язкові пункти; зіставлення з доказами — [traceability](docs/traceability.md).
+Звіти в PDF: [Web](reports/pdf/web/) і [DPC](reports/pdf/dpc/).
 
 <details><summary>Web ЛР1. Контракт, модель і перша операція</summary>
 
