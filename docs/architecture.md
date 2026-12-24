@@ -13,68 +13,7 @@
 
 ## Дані
 
-<!-- diagram: data-model -->
-```mermaid
-erDiagram
-  direction LR
-  hotel ||--o{ room_type : "має"
-  room_type ||--o{ room_night : "продається по ночах"
-  room_type ||--o{ booking : "бронюється"
-  app_user ||--o{ booking : "володіє"
-  app_user ||--o{ session : "має"
-  app_user ||--o{ idempotency_key : "має"
-  booking ||--o{ operation : "передоплата"
-  app_user ||--o{ notification : "отримує"
-  session ||--o{ ws_ticket : "видає"
-  hotel ||--o{ service_package : "пропонує"
-  booking ||--o{ booking_package : "містить"
-  service_package ||--o{ booking_package : "куплений як"
-  room_night {
-    text room_type_id PK
-    date night PK
-    int rooms
-    int available
-    bigint price_minor
-    bool closed
-  }
-  booking {
-    uuid id PK
-    text user_id FK
-    text room_type_id FK
-    date check_in
-    int nights
-    bigint total_minor
-    bigint prepayment_minor
-    text status
-    int version
-    timestamptz expires_at
-    bigint services_minor
-  }
-  booking_package {
-    uuid booking_id PK
-    text package_id PK
-    bigint amount_minor
-  }
-  ws_ticket {
-    text ticket_hash PK
-    text session_hash FK
-    text user_id
-    timestamptz expires_at
-  }
-  session {
-    text token_hash PK
-    text user_id FK
-    timestamptz expires_at
-  }
-  idempotency_key {
-    text user_id PK
-    text operation PK
-    text key PK
-    text fingerprint
-    jsonb response
-    timestamptz expires_at
-  }
-```
+Повна схема бази — у [README](../README.md#схема-бази-даних).
 
 Бронювання не посилається на окремі рядки `room_night`: ночі визначаються типом номера, датою
 заїзду й кількістю ночей. Рядки `room_night` змінює лише модуль `backend/src/inventory/`.
